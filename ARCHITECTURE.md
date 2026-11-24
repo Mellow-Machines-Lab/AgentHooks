@@ -95,8 +95,12 @@ and pipes it the hook's JSON. The client then:
 4. **Sends** the result as one JSON line to every app listening, and
    exits.
 
-It never prints anything, so it can never answer for the agent. It
-always exits cleanly, and within a second whatever happens. Each app
+It never answers for the agent: it never approves, blocks or changes a
+call. The one thing it may print is an app's few words for the agent at a
+session's start: with `--context FILE`, at Claude's `SessionStart`, the
+file's text (at most 2 KB) as the hook's `additionalContext`, which
+Claude Code adds to what the agent reads (`HookContext`). It always exits
+cleanly, and within a second whatever happens. Each app
 gets 50 ms to take the line, so a stuck listener can't hold it up.
 
 ### Your words stay put

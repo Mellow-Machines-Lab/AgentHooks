@@ -489,6 +489,7 @@ import Testing
             ("cd app && swift test", "tests"), ("FOO=1 npm test", "tests"), ("CI=true npx vitest run", "tests"),
             ("uv run pytest -q tests/test_api.py", "tests"), ("python3 -m pytest -x", "tests"),
             ("python3 -m unittest discover -s tests 2>&1 | tail -15", "tests"), ("python -m unittest tests.test_slug -v", "tests"),
+            ("python3 -m unittest discover -s it 2>&1 | tail -15; echo \"token set: ${T:+yes}\"", "tests"),
             ("bundle exec rspec spec/models", "tests"), ("make -C firmware test", "tests"),
             ("swift test 2>&1 | tail -20", "tests"), ("timeout 600 make fw-test", "tests"),
             ("env -i PATH=/usr/bin make test", "tests"), ("(cd app && cargo test --release)", "tests"),

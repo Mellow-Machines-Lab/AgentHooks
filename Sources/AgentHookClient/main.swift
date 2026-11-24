@@ -2,10 +2,11 @@ import AgentHooksWire
 import Darwin
 import Foundation
 
-// The hook client: `agent-hook claude|codex [--keep-text]`.
+// The hook client: `agent-hook claude|codex [--keep-text] [--context FILE]`.
 // Reads the hook's JSON, keeps a few fields, writes one line to every app
-// listening (`HookSocket.destinations`) and exits 0. It never prints, so it
-// never answers for the agent, and it gives up quickly when nobody's there.
+// listening (`HookSocket.destinations`) and exits 0. It prints only an app's
+// few words for the agent at a session's start (`HookContext`), so it never
+// answers for the agent, and it gives up quickly when nobody's there.
 
 let inputCap = 256 * 1024
 
@@ -40,5 +41,8 @@ if ["claude", "codex"].contains(agent),
     for destination in HookSocket.destinations(environment: environment) {
         HookSocket.send(data, to: destination)
     }
+}
+if let context = HookContext.output(agent: agent, payload: payload, file: HookContext.file(in: Array(arguments))) {
+    FileHandle.standardOutput.write(context)
 }
 exit(0)
