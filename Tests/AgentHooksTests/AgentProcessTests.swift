@@ -57,6 +57,9 @@ import Testing
             15: ("zsh", 16), 16: ("login", 1),
             20: ("bash", 21), 21: ("sudo", 22), 22: ("nohup", 23), 23: ("script", 24), 24: ("env", 25),
             25: ("2.1.304", 26), 26: ("zsh", 1),
+            // A Claude Code started from another's shell, and its tool server's
+            // parent: the outer one's `CLAUDE_PID` (36) is handed down.
+            30: ("2.1.310", 31), 31: ("bash", 32), 32: ("claude", 1),
         ]
         func find(_ agent: String, from pid: Int32, env: [String: String] = [:], levels: Int = 8) -> Int32? {
             AgentProcess.find(agent: agent, env: env, from: pid, levels: levels) { pid in
@@ -68,6 +71,8 @@ import Testing
         #expect(find("claude", from: 10, env: ["CLAUDE_PID": "16"]) == 16, "CLAUDE_PID, a parent")
         #expect(find("claude", from: 10, env: ["CLAUDE_PID": "99"]) == 13, "not a parent: ignored")
         #expect(find("codex", from: 10, env: ["CLAUDE_PID": "16"]) == 13, "Claude's alone")
+        #expect(find("claude", from: 30, env: ["CLAUDE_PID": "32"]) == 30, "the nearer Claude Code, not the outer one")
+        #expect(find("claude", from: 31, env: ["CLAUDE_PID": "32"]) == 32)
         #expect(find("codex", from: 99) == nil, "no such process")
         #expect(find("codex", from: 20, levels: 3) == nil, "past the levels")
         #expect(AgentProcess.launchers == ["sh", "bash", "zsh", "dash", "fish", "ksh", "tcsh", "csh",

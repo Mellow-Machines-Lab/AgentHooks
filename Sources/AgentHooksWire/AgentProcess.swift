@@ -45,17 +45,29 @@ public struct AgentProcess: Equatable, Codable, Sendable {
         let claudePID = agent == "claude" ? env["CLAUDE_PID"].flatMap { Int32($0) }.flatMap { $0 > 1 ? $0 : nil } : nil
         var pid = pid
         var first: AgentProcess?
+        var firstIsClaude = false
         for _ in 0..<levels where pid > 1 {
             guard let up = lookup(pid) else { break }
             let process = AgentProcess(pid: pid, started: up.started)
-            if pid == claudePID { return process }
+            // `CLAUDE_PID`, unless the first program above is a Claude Code
+            // of its own: one started inside another's shell (`claude -p` a
+            // tool call runs) hands its tool servers its parent's `CLAUDE_PID`.
+            if pid == claudePID { return firstIsClaude ? first ?? process : process }
             if first == nil, !launchers.contains(up.name) {
                 first = process
+                firstIsClaude = isClaudeCode(up.name)
                 if claudePID == nil { break }
             }
             pid = up.parent
         }
         return first
+    }
+
+    /// Whether a program is Claude Code by its name: `claude`, or from its
+    /// own installer its version (`2.1.304`). As `node` it can't be told
+    /// from a hook's own `node`.
+    static func isClaudeCode(_ name: String) -> Bool {
+        name == "claude" || (name.first?.isNumber == true && name.allSatisfy { $0.isNumber || $0 == "." })
     }
 
     /// The process `pid` as `find` walks past it, from `sysctl`.
