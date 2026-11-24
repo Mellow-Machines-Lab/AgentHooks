@@ -175,7 +175,8 @@ public struct HookLine: Equatable, Sendable {
                                         env: env, pid: process?.pid, home: home, wide: !perCall.contains(line.hook))
         }
         line.app = HostApp.bundleID(agent: agent, env: env)
-        line.appSession = HostApp.session(agent: agent, env: env, hook: line.hook, pid: process?.pid, home: home)
+        line.appSession = HostApp.session(agent: agent, env: env, hook: line.hook, pid: process?.pid,
+                                          session: line.session, home: home)
         line.terminal = TerminalTab.from(env: env, tty: tty)
         line.process = process
         return line

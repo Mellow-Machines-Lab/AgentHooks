@@ -156,6 +156,19 @@ import Testing
 
         #expect(name(["session_title": "Hook's title"]) == "App's title")
         #expect(name(hook: "PreToolUse") == "App's title", "on a tool call too")
+        // A Claude Code started from inside the app's session (`claude -p` a
+        // tool call runs) inherits its ID: the app's record names another
+        // session as its own, so neither the name nor the ID is this one's.
+        try write(["sessionId": id, "title": "App's title", "cliSessionId": "parent"], to: appRecord)
+        #expect(name(["session_title": "Hook's title"]) == "Hook's title", "a session started inside another's")
+        #expect(HostApp.session(agent: "claude", env: ["CLAUDE_CODE_HOST_SESSION_ID": id], hook: "PreToolUse",
+                                session: "s", home: home.path) == nil)
+        #expect(HostApp.session(agent: "claude", env: ["CLAUDE_CODE_HOST_SESSION_ID": id], hook: "PreToolUse",
+                                session: "parent", home: home.path) == id)
+        try write(["sessionId": id, "title": "App's title", "cliSessionId": "old", "lastAssistantCliSessionId": "s"],
+                  to: appRecord)
+        #expect(name(["session_title": "Hook's title"]) == "App's title", "the one that answered last is its own")
+        try write(["sessionId": id, "title": "App's title", "postTurnSummary": "SECRET"], to: appRecord)
         // Not the app's session, a record of another, or one that lost its shape.
         #expect(name(["session_title": "Hook's title"], env: ["CLAUDE_CODE_HOST_SESSION_ID": "local_../x"]) == "Hook's title")
         for record: Any in [["sessionId": "local_other", "title": "Another's"], ["sessionId": id, "title": 7], [id]] {
@@ -475,6 +488,7 @@ import Testing
             // What runs.
             ("cd app && swift test", "tests"), ("FOO=1 npm test", "tests"), ("CI=true npx vitest run", "tests"),
             ("uv run pytest -q tests/test_api.py", "tests"), ("python3 -m pytest -x", "tests"),
+            ("python3 -m unittest discover -s tests 2>&1 | tail -15", "tests"), ("python -m unittest tests.test_slug -v", "tests"),
             ("bundle exec rspec spec/models", "tests"), ("make -C firmware test", "tests"),
             ("swift test 2>&1 | tail -20", "tests"), ("timeout 600 make fw-test", "tests"),
             ("env -i PATH=/usr/bin make test", "tests"), ("(cd app && cargo test --release)", "tests"),

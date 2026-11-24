@@ -45,16 +45,19 @@ public enum ThreadName {
     /// Remote Control can be the remote session's (`claudeCode`); and
     /// the one Claude made up, in the transcript (`ai-title`).
     static func claude(json: [String: Any], env: [String: String], pid: Int32?, home: String, wide: Bool) -> String? {
-        if let name = claudeApp(env: env, home: home) ?? clean(json["session_title"]) { return name }
+        if let name = claudeApp(env: env, session: json["session_id"] as? String, home: home) ?? clean(json["session_title"]) {
+            return name
+        }
         let transcript = (json["transcript_path"] as? String).flatMap { claude(transcript: $0, wide: wide) }
         return transcript?.yours ?? claudeCode(env: env, pid: pid, home: home) ?? transcript?.madeUp
     }
 
     /// The name the Claude app shows for a session it runs: `title` in its
     /// record of the session (`HostApp.appRecord`), where the ID is
-    /// `CLAUDE_CODE_HOST_SESSION_ID`.
-    static func claudeApp(env: [String: String], home: String) -> String? {
-        guard let id = HookLine.string(env["CLAUDE_CODE_HOST_SESSION_ID"]),
+    /// `CLAUDE_CODE_HOST_SESSION_ID` when it's this session's own
+    /// (`HostApp.hostSession`).
+    static func claudeApp(env: [String: String], session: String? = nil, home: String) -> String? {
+        guard let id = HostApp.hostSession(env: env, session: session, home: home),
               case .found(let record) = HostApp.appRecord(id, home: home) else { return nil }
         return clean(record["title"])
     }

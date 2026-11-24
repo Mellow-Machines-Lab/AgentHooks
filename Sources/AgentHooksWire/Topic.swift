@@ -19,7 +19,7 @@ public enum Topic {
             ["pnpm", "run", "test"], ["bun", "test"], ["deno", "test"], ["go", "test"], ["cargo", "test"],
             ["swift", "test"], ["make", "test"], ["make", "check"], ["make", "fw-test"], ["pio", "test"],
             ["mix", "test"], ["gradle", "test"], ["gradlew", "test"], ["mvn", "test"], ["xcodebuild", "test"],
-            ["dotnet", "test"], ["rake", "test"], ["playwright", "test"],
+            ["dotnet", "test"], ["rake", "test"], ["playwright", "test"], ["unittest"], ["nose2"],
         ]),
         ("build", [
             ["make"], ["tsc"], ["xcodebuild"], ["cmake"], ["ninja"], ["npm", "run", "build"], ["yarn", "build"],

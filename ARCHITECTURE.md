@@ -235,7 +235,11 @@ For Claude:
    of the session,
    `~/Library/Application Support/Claude/claude-code-sessions/<account>/<org>/<id>.json`,
    where the ID is `CLAUDE_CODE_HOST_SESSION_ID` (`local_…`), when the
-   record says it's that session.
+   record says it's that session. A Claude Code started from inside that
+   session (`claude -p` run by a tool call) inherits the variable, so
+   the ID counts only when the record's `cliSessionId` or
+   `lastAssistantCliSessionId` is the hook's `session_id`, or it has
+   neither; `app_session` follows the same rule.
 2. **One you gave it**, by renaming the thread: the hook's own
    `session_title`, on `SessionStart` and `UserPromptSubmit`, else the
    last `custom-title` in its transcript.

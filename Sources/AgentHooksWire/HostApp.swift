@@ -30,13 +30,27 @@ public enum HostApp {
     /// Only that one value of it is kept, when it has its shape, and only on
     /// `recordHooks`.
     public static func session(agent: String, env: [String: String], hook: String, pid: Int32? = nil,
-                               home: String = NSHomeDirectory()) -> String? {
+                               session: String? = nil, home: String = NSHomeDirectory()) -> String? {
         guard agent == "claude" else { return nil }
-        if let id = HookLine.string(env["CLAUDE_CODE_HOST_SESSION_ID"]), id.hasPrefix("local_") { return id }
+        if let id = hostSession(env: env, session: session, home: home) { return id }
         guard isBridge(agent: agent, env: env), recordHooks.contains(hook),
               let id = record(env: env, pid: pid, home: home)?["bridgeSessionId"] as? String,
               remoteShapes.contains(where: { $0.matches(id) }) else { return nil }
         return id
+    }
+
+    /// `CLAUDE_CODE_HOST_SESSION_ID`, when it names this agent's own
+    /// session. A Claude Code started from inside an app session (`claude
+    /// -p` that a tool call runs, a helper script's worker) inherits its
+    /// parent's: the app's record of that session (`appRecord`) then names
+    /// another Claude Code session as its own (`cliSessionId`, and the last
+    /// that answered in it, `lastAssistantCliSessionId`), and the ID isn't
+    /// this one's. With no `session`, or no record to tell, it's kept.
+    static func hostSession(env: [String: String], session: String?, home: String) -> String? {
+        guard let id = HookLine.string(env["CLAUDE_CODE_HOST_SESSION_ID"]), id.hasPrefix("local_") else { return nil }
+        guard let session, case .found(let record) = appRecord(id, home: home) else { return id }
+        let own = ["cliSessionId", "lastAssistantCliSessionId"].compactMap { record[$0] as? String }
+        return own.isEmpty || own.contains(session) ? id : nil
     }
 
     /// Claude Code's record of the agent's process, `sessions/<pid>.json`
