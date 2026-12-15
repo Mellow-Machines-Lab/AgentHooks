@@ -192,7 +192,8 @@ public final class SessionTracker {
     /// How far apart a request's own hook and its `Notification` may land,
     /// either way round.
     static let noticeLagMs: Int64 = 5000
-    /// Codex's grace period before "needs you" shows.
+    /// A verified Codex request's grace period before "needs you" shows.
+    /// Time alone never verifies its pre-routing permission hook.
     public static let codexGraceMs: Int64 = 2000
     /// In its first second, a request from "anyone" isn't answered by a
     /// call: its own hook may still be coming, and nobody answers a prompt
@@ -406,6 +407,16 @@ public final class SessionTracker {
         if let mode = event.mode { s.mode = mode }
         if let process = event.process { s.process = process }
         updateTodos(&s, event)
+
+        // Codex asks its hooks before routing to automatic review. Neither
+        // a slow review nor a running tool proves a person sees a prompt.
+        // Keep the hook's session metadata, but never create an attention
+        // request from it without a verified human-facing signal.
+        if step == .needsYou, event.agent == .codex, event.requiresUserInput != true {
+            s.lastEventAt = now
+            sessions[key] = s
+            return .other
+        }
 
         if step == .needsYou {
             // A request's own hook (`PermissionRequest`, `Elicitation`) says

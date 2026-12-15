@@ -56,6 +56,33 @@ import Testing
         #expect((HookLine.extract(agent: "claude", payload: cut, ts: 1, env: ["__CFBundleIdentifier": "a.b"])?.app) == "a.b")
     }
 
+    /// A resumed chat keeps its thread ID. The hook environment identifies
+    /// its host independently of whether the agent started a new session.
+    @Test func testResumedSessionHosts() throws {
+        let home = tempDir("resumed-hosts")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let raw = payload(["hook_event_name": "SessionStart", "session_id": "existing", "source": "resume"])
+        let terminal = ["__CFBundleIdentifier": "com.apple.Terminal", "TERM_PROGRAM": "Apple_Terminal"]
+        let local = "local_00000000-0000-4000-8000-000000000001"
+        let hosts: [(agent: String, env: [String: String], app: String, session: String?, cli: Bool)] = [
+            ("claude", terminal, "com.apple.Terminal", nil, true),
+            ("codex", terminal, "com.apple.Terminal", nil, true),
+            ("claude", ["__CFBundleIdentifier": HostApp.claude, "CLAUDE_CODE_HOST_SESSION_ID": local],
+             HostApp.claude, local, false),
+            ("codex", ["CODEX_INTERNAL_ORIGINATOR_OVERRIDE": "Codex Desktop"], HostApp.codex, nil, false),
+        ]
+        for host in hosts {
+            let line = try #require(HookLine.extract(agent: host.agent, payload: raw, ts: 1, env: host.env, home: home.path))
+            let resumed = try #require(HookLine.decode(line.encoded()))
+            #expect(resumed.agent == host.agent)
+            #expect(resumed.source == "resume")
+            #expect(resumed.session == "existing")
+            #expect(resumed.app == host.app)
+            #expect(resumed.appSession == host.session)
+            #expect(resumed.terminal?.program == (host.cli ? "Apple_Terminal" : nil))
+        }
+    }
+
     /// Every hook gets the thread's name: Claude's last
     /// title in the transcript, yours over its own, and Codex's from its
     /// session index. Nothing else of either file leaves.

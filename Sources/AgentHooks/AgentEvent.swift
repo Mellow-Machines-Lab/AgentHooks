@@ -86,6 +86,10 @@ public struct AgentEvent: Equatable, Codable, Sendable {
     public var error: String?
     /// A wait's request: permission or input.
     public var asking: Asking?
+    /// A caller verified that this request reached a person. Codex's
+    /// pre-routing `PermissionRequest` hook cannot establish this, so the
+    /// hook client leaves it nil. Only a verified attention source sets it.
+    public var requiresUserInput: Bool?
     /// The Claude `Notification` type a wait or a stop came as, which
     /// repeats a request its own hook makes.
     public var notice: String?
@@ -108,7 +112,8 @@ public struct AgentEvent: Equatable, Codable, Sendable {
                 source: String? = nil, prompt: String? = nil, tool: String? = nil, toolUseID: String? = nil,
                 topic: String? = nil, linesAdded: Int? = nil, linesRemoved: Int? = nil, failed: Bool? = nil, error: String? = nil, asking: Asking? = nil, notice: String? = nil,
                 outcome: Outcome? = nil, message: String? = nil, process: AgentProcess? = nil, todoID: String? = nil,
-                todoStatus: String? = nil, todosDone: Int? = nil, todosTotal: Int? = nil) {
+                todoStatus: String? = nil, todosDone: Int? = nil, todosTotal: Int? = nil,
+                requiresUserInput: Bool? = nil) {
         self.agent = agent
         self.kind = kind
         self.phase = phase
@@ -133,6 +138,7 @@ public struct AgentEvent: Equatable, Codable, Sendable {
         self.failed = failed
         self.error = error
         self.asking = asking
+        self.requiresUserInput = requiresUserInput
         self.notice = notice
         self.outcome = outcome
         self.message = message
@@ -150,7 +156,7 @@ public struct AgentEvent: Equatable, Codable, Sendable {
              program, glimpse, failed, error, asking, notice, outcome, message, process
         case fileType = "file_type", subagentType = "subagent_type", appSession = "app_session", toolUseID = "tool_use_id",
              linesAdded = "lines_added", linesRemoved = "lines_removed", todoID = "todo_id", todoStatus = "todo_status",
-             todosDone = "todos_done", todosTotal = "todos_total"
+             todosDone = "todos_done", todosTotal = "todos_total", requiresUserInput = "requires_user_input"
     }
 
     /// The session's key across agents: `claude/s1`.

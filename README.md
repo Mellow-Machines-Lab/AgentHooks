@@ -105,6 +105,18 @@ Each event says two things:
 
 The library's `SessionTracker` follows the events and keeps each session
 **working**, **idle** or **needs you**, with its turn and its to-do list.
+Codex's `PermissionRequest` runs before automatic approval routing: it is
+logged as a permission candidate, but never makes a session **needs you**
+by itself. A caller with a verified human-facing attention source must set
+`AgentEvent.requiresUserInput = true`; the hook client cannot set it. A
+two-second grace applies only to those verified Codex requests. Hook-only
+Codex integrations therefore follow work and finishes, with approval alerts
+unavailable rather than guessed. Claude's attention handling is unchanged.
+Apps can use `Places(background: true)` for project names: it returns a
+path-derived or cached name immediately, with optional Git metadata read
+in the background by at most four workers. A blocked folder cannot stall
+the listener or startup replay. The default synchronous cache is retained
+for callers that need an immediate Git lookup.
 A session needs you for as long as its agent waits, up to a silent day.
 It ends without its `SessionEnd` too: when its agent's process ends,
 when you archive it in the Claude or Codex app, or when a newer thread

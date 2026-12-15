@@ -293,6 +293,66 @@ import Testing
         #expect((try String(contentsOf: home.appendingPathComponent(".codex/config.toml"), encoding: .utf8)) == toml)
     }
 
+    /// A change to Claude's context file must leave Codex's reviewed commands alone.
+    @Test func testClaudeContextDoesNotChangeCodexCommands() throws {
+        let shared = HookInstaller(home: home, hookPath: hook, arguments: ["--keep-text"])
+        try shared.install(.claude)
+        try shared.install(.codex)
+        let before = try Data(contentsOf: shared.configURL(.codex))
+        let file = "\"\(home.path)/agent context.txt\""
+        let scoped = HookInstaller(home: home, hookPath: hook, arguments: ["--keep-text"],
+                                   extraArguments: [.claude: ["--context", file]])
+        #expect(scoped.health(.codex) == .installed)
+        #expect(!scoped.preview(.codex).contains("--context"))
+        #expect(scoped.repair() == [.claude])
+        for event in Mapping.hooks(.claude) {
+            #expect(commands(.claude, event) == ["\"\(hook)\" claude --keep-text --context \(file)"])
+        }
+        for event in Mapping.hooks(.codex) {
+            #expect(commands(.codex, event) == ["\"\(hook)\" codex --keep-text"])
+        }
+        #expect(scoped.repair().isEmpty)
+        #expect(try Data(contentsOf: scoped.configURL(.codex)) == before)
+    }
+
+    /// A previous version also sent Claude's flag to Codex. Codex's review
+    /// depends on both the group index and the entry index within that group.
+    @Test func testCodexCommandRepairKeepsEveryGroupAndEntryInPlace() throws {
+        let context = ["--context", "\"\(home.path)/agent context.txt\""]
+        let old = HookInstaller(home: home, hookPath: hook, arguments: ["--keep-text"] + context)
+        let scoped = HookInstaller(home: home, hookPath: hook, arguments: ["--keep-text"],
+                                   extraArguments: [.claude: context])
+        try old.install(.claude)
+        let claude = try Data(contentsOf: old.configURL(.claude))
+        let config = "[features]\nhooks = true\n\n# Keep the user's review settings\n"
+        try config.write(to: old.codexConfigURL, atomically: true, encoding: .utf8)
+
+        func fixture(_ command: String) -> [String: Any] {
+            let before = ["type": "command", "command": "echo before"]
+            let after = ["type": "command", "command": "echo after"]
+            let ours: [String: Any] = ["type": "command", "command": command, "timeout": 3]
+            var hooks: [String: [[String: Any]]] = [:]
+            for event in Mapping.hooks(.codex) {
+                var group: [String: Any] = ["hooks": [before, ours, after]]
+                if event == "SessionStart" { group["matcher"] = "startup|resume|clear" }
+                hooks[event] = [["hooks": [before]], group, ["hooks": [after]]]
+            }
+            return ["hooks": hooks, "other": "preserved"]
+        }
+
+        write(.codex, fixture(old.command(.codex)))
+        #expect(scoped.health(.codex) == .outdated)
+        #expect(scoped.repair() == [.codex])
+        #expect(scoped.health(.codex) == .installed)
+        #expect(NSDictionary(dictionary: read(.codex)).isEqual(to: fixture("\"\(hook)\" codex --keep-text")))
+        let repaired = try Data(contentsOf: scoped.configURL(.codex))
+        #expect(scoped.repair().isEmpty)
+        try scoped.install(.codex)
+        #expect(try Data(contentsOf: scoped.configURL(.codex)) == repaired)
+        #expect(try Data(contentsOf: scoped.configURL(.claude)) == claude)
+        #expect(try String(contentsOf: scoped.codexConfigURL, encoding: .utf8) == config)
+    }
+
     /// Setup's preview lists each hook's command and, for Codex, the switch
     /// in `config.toml` until it's on.
     @Test func testTheCodexPreviewShowsTheConfigChange() throws {

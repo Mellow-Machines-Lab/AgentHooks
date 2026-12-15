@@ -57,16 +57,21 @@ public struct HookInstaller {
     /// What each entry passes after the agent's name: `--keep-text` keeps
     /// your prompt and the agent's last message.
     public let arguments: [String]
+    /// Extra flags for a single agent. Changing a Codex command invalidates
+    /// the user's review of it, even if the client would ignore the flag.
+    private let extraArguments: [Agent: [String]]
     /// Commands an app's older hook client ran, as a program's name or a
     /// path's ending (`old-hook`, `/old-hook.sh`): entries that run them
     /// are its own too, and installing replaces them.
     public let formerClients: [String]
 
-    public init(home: URL, hookPath: String, arguments: [String] = [], formerClients: [String] = []) {
+    public init(home: URL, hookPath: String, arguments: [String] = [], formerClients: [String] = [],
+                extraArguments: [Agent: [String]] = [:]) {
         self.home = home
         self.hookPath = hookPath
         self.arguments = arguments
         self.formerClients = formerClients
+        self.extraArguments = extraArguments
     }
 
     public func configURL(_ agent: Agent) -> URL {
@@ -85,7 +90,7 @@ public struct HookInstaller {
     public var clientInPlace: Bool { FileManager.default.isExecutableFile(atPath: hookPath) }
 
     public func command(_ agent: Agent) -> String {
-        (["\"\(hookPath)\"", agent.rawValue] + arguments).joined(separator: " ")
+        (["\"\(hookPath)\"", agent.rawValue] + arguments + (extraArguments[agent] ?? [])).joined(separator: " ")
     }
 
     /// Whether an entry's command is one of ours: it runs `agent-hook`, or
@@ -243,15 +248,37 @@ public struct HookInstaller {
     }
 
     func installing(_ agent: Agent, into root: [String: Any]) -> [String: Any] {
-        var root = removing(from: root)
-        var hooks = root["hooks"] as? [String: Any] ?? [:]
         let entry: [String: Any] = ["type": "command", "command": command(agent), "timeout": Self.timeout]
+        var fresh: [String: [[String: Any]]] = [:]
         for (event, matcher) in Self.events[agent]! {
-            var groups = hooks[event] as? [[String: Any]] ?? []
             var group: [String: Any] = ["hooks": [entry]]
             if let matcher { group["matcher"] = matcher }
-            groups.append(group)
-            hooks[event] = groups
+            fresh[event] = [group]
+        }
+        // Codex associates a reviewed definition with its group and entry
+        // positions. A command-only repair must not move neighboring hooks.
+        if agent == .codex, var existing = root["hooks"] as? [String: Any] {
+            for event in fresh.keys {
+                guard var groups = existing[event] as? [[String: Any]] else { continue }
+                for index in groups.indices {
+                    guard var entries = groups[index]["hooks"] as? [[String: Any]] else { continue }
+                    for i in entries.indices where isOurs(entries[i]["command"] as? String ?? "") {
+                        entries[i]["command"] = entry["command"]
+                    }
+                    groups[index]["hooks"] = entries
+                }
+                existing[event] = groups
+            }
+            if NSDictionary(dictionary: ourGroups(in: existing)).isEqual(to: fresh) {
+                var updated = root
+                updated["hooks"] = existing
+                return updated
+            }
+        }
+        var root = removing(from: root)
+        var hooks = root["hooks"] as? [String: Any] ?? [:]
+        for (event, group) in fresh {
+            hooks[event] = (hooks[event] as? [[String: Any]] ?? []) + group
         }
         root["hooks"] = hooks
         return root

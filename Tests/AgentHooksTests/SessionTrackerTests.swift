@@ -65,7 +65,7 @@ import Testing
 
     @Test func codexsRequestWaitsForItsGrace() {
         send(.turn, .start, "UserPromptSubmit", agent: .codex)
-        send(.tool, .wait, "PermissionRequest", agent: .codex) { $0.tool = "shell" }
+        send(.tool, .wait, "PermissionRequest", agent: .codex) { $0.tool = "shell"; $0.requiresUserInput = true }
         let asked = now
         #expect(state("codex/s1") == "working", "its reviewer may still approve it")
         now += SessionTracker.codexGraceMs
@@ -73,12 +73,44 @@ import Testing
         #expect(state("codex/s1") == "needs_you")
         #expect(tracker.sessions["codex/s1"]?.needsSince == asked + 2000)
 
-        send(.tool, .wait, "PermissionRequest", agent: .codex, session: "s2") { $0.tool = "shell" }
+        send(.tool, .wait, "PermissionRequest", agent: .codex, session: "s2") { $0.tool = "shell"; $0.requiresUserInput = true }
         send(.tool, .start, "PreToolUse", agent: .codex, session: "s2", after: 500) { $0.tool = "shell" }
         now += 5000
         tracker.advance(to: now)
         #expect(state("codex/s2") == "working", "answered inside the grace: never shown")
         #expect(SessionTracker.codexGraceMs == 2000)
+    }
+
+    @Test func anUnverifiedCodexPermissionHookNeverNeedsThePerson() {
+        for verified in [nil, false] as [Bool?] {
+            let session = verified == nil ? "unknown-reviewer" : "automatic-reviewer"
+            send(.turn, .start, "UserPromptSubmit", agent: .codex, session: session)
+            send(.tool, .start, "PreToolUse", agent: .codex, session: session) { $0.tool = "Bash"; $0.toolUseID = session }
+            send(.tool, .wait, "PermissionRequest", agent: .codex, session: session) {
+                $0.tool = "Bash"; $0.requiresUserInput = verified
+            }
+            now += 120_000  // a slow reviewer, or a command already running
+            tracker.advance(to: now)
+            #expect(state("codex/" + session) == "working")
+            #expect(tracker.sessions["codex/" + session]?.needsSince == nil)
+            #expect(tracker.sessions["codex/" + session]?.pendingSince == nil)
+            send(.tool, .end, "PostToolUse", agent: .codex, session: session) { $0.tool = "Bash"; $0.toolUseID = session }
+            #expect(state("codex/" + session) == "working")
+        }
+    }
+
+    @Test func anUnverifiedSiblingDoesNotCreateOrReplaceAVerifiedRequest() {
+        send(.turn, .start, "UserPromptSubmit", agent: .codex)
+        send(.tool, .wait, "PermissionRequest", agent: .codex) {
+            $0.tool = "Bash"; $0.requiresUserInput = true
+        }
+        now += SessionTracker.codexGraceMs
+        tracker.advance(to: now)
+        let request = tracker.sessions["codex/s1"]?.request
+        send(.tool, .wait, "PermissionRequest", agent: .codex) { $0.tool = "Edit" }
+        #expect(state("codex/s1") == "needs_you")
+        #expect(tracker.sessions["codex/s1"]?.request == request)
+        #expect(tracker.sessions["codex/s1"]?.askers == ["": "Bash"])
     }
 
     @Test func aNotificationAndItsOwnHookCountOnce() {
@@ -135,7 +167,7 @@ import Testing
     /// grace was never seen.
     @Test func aCodexRequestInItsGraceDoesntExpire() {
         send(.turn, .start, "UserPromptSubmit", agent: .codex)
-        send(.tool, .wait, "PermissionRequest", agent: .codex) { $0.tool = "Bash" }
+        send(.tool, .wait, "PermissionRequest", agent: .codex) { $0.tool = "Bash"; $0.requiresUserInput = true }
         now += SessionFold.safetyNetMs
         #expect(tracker.advance(to: now).isEmpty)
         #expect(state("codex/s1") == "idle")

@@ -31,6 +31,13 @@ both somewhere stable first, as the README does: if they stay in the
 build folder, cleaning it breaks every hook. `--hook PATH` points the
 entries at a client somewhere else.
 
+An app can pass shared flags with `HookInstaller.arguments` and append
+agent-specific flags with the initializer's `extraArguments`. Keep
+`--context FILE` scoped to Claude. A Codex command change can require
+a new review in Codex. A command-only repair keeps the existing group
+and entry positions. The installer never grants trust. Its `installed`
+status checks configuration only. Confirm delivery with a live hook.
+
 **It leaves everything else alone.** It recognises its own entries by
 the program they run, and never touches anyone else's hooks. A settings
 file that's a symlink (a dotfiles setup) is written through, not
@@ -364,6 +371,7 @@ form, so an app that keeps events as JSON reads them back with a plain
 | `todo_id`, `todo_status` | `1`, `completed` | On a `tool` end: a task the agent created or updated, and its new status |
 | `todos_done`, `todos_total` | `1`, `3` | On a `tool` start: the agent's whole to-do list, as counts |
 | `asking` | `permission` | On a `tool` wait: `permission`, or `input` for a question |
+| `requires_user_input` | `true` | Only a caller with a verified human-facing attention source sets this. Codex waits without it are permission candidates, not attention; its raw hook cannot verify it |
 | `notice` | `permission_prompt` | When the event came from Claude's `Notification`, its type |
 | `failed` | `false` | On a Claude `tool` end: whether the call failed |
 | `error` | `rate_limit` | On a failure: the error as a short class, which the client works out, never its text: a turn's from `TurnError`, a call's from `ToolError` |
@@ -417,8 +425,15 @@ It has to be right every time, and the hooks don't make that easy:
 - **Subagents ask alongside their parent**, so one session can have
   several requests open.
 - **Codex asks early.** Its hook fires before its automatic reviewer
-  decides whether to ask you at all, so its requests wait 2 s before
-  they count.
+  decides whether to ask you at all. The raw hook never counts as human
+  attention, however long review or the approved tool takes. A caller must
+  verify a human-facing request and set `requiresUserInput = true`; only
+  then does its 2 s grace apply. Hook-only integrations have no Codex
+  approval alerts until a verified attention source is connected.
+- **Project metadata is optional.** An app uses `Places(background: true)`
+  so opening Git metadata in a blocked or unavailable folder never holds
+  its listener or replay. The immediate fallback is a path-derived or
+  cached name, and at most four background lookups can be outstanding.
 - **Hooks arrive late.** Some land after their session has ended, and
   mustn't bring it back.
 - **Nothing reports an answer.** No hook says you approved or pressed
@@ -624,10 +639,10 @@ The library has a few more pieces for apps:
   update can break these. If one does, the name goes missing or the
   thread doesn't open, or an archived thread lasts until its process
   ends or a silent day passes, but the events still come.
-- **Hooks can't see everything.** No hook says you approved, so a long
-  command you approved keeps "needs you" up until it finishes. Codex's
-  automatic reviewer sends no hook either, so a command it approves that
-  runs past the 2 s grace shows "needs you" when nobody was asked.
+- **Hooks can't see everything.** Claude can keep "needs you" up until
+  the approved command finishes. A Codex permission hook comes before
+  review. Only a verified request can start its grace period. A long
+  command or a slow review alone never raises Codex attention.
 - **Apps share one set of entries.** Apps that install hooks must agree
   on the client's path and on `--keep-text`, or each one's repair undoes
   the other's, and an app that uninstalls itself leaves them while

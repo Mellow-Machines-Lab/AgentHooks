@@ -5,6 +5,37 @@ import Testing
 /// Where a session works, from its working directory; and the
 /// listener an app keeps.
 @Suite struct PlaceTests {
+    @Test func aBlockedGitReadDoesNotBlockTheListener() {
+        let reading = DispatchSemaphore(value: 0), proceed = DispatchSemaphore(value: 0)
+        let places = Places(background: true, resolve: { _ in
+            reading.signal()
+            proceed.wait()
+            return Place(project: "resolved", workspace: "feature")
+        })
+        defer { proceed.signal() }
+        #expect(places.place(cwd: "/w/project") == Place(project: "project"))
+        #expect(reading.wait(timeout: .now() + 2) == .success)
+        #expect(places.place(cwd: "/w/project") == Place(project: "project"), "even while the metadata read is blocked")
+        proceed.signal()
+        let deadline = Date().addingTimeInterval(2)
+        while places.place(cwd: "/w/project").project != "resolved", Date() < deadline { usleep(1000) }
+        #expect(places.place(cwd: "/w/project") == Place(project: "resolved", workspace: "feature"))
+    }
+
+    @Test func backgroundGitReadsHaveABoundedWorkerCount() {
+        let reading = DispatchSemaphore(value: 0), proceed = DispatchSemaphore(value: 0)
+        let places = Places(background: true, resolve: { _ in
+            reading.signal()
+            proceed.wait()
+            return Place(project: "resolved")
+        })
+        defer { for _ in 0..<Places.maxPending { proceed.signal() } }
+        for i in 0..<Places.maxPending { _ = places.place(cwd: "/w/p\(i)") }
+        for _ in 0..<Places.maxPending { #expect(reading.wait(timeout: .now() + 2) == .success) }
+        #expect(places.place(cwd: "/w/another") == Place(project: "another"))
+        #expect(reading.wait(timeout: .now() + .milliseconds(20)) == .timedOut)
+    }
+
     @Test func testProjectNames() {
         #expect((Place.at(cwd: "/Users/me/src/landing").project) == "landing")
         #expect((Place.at(cwd: "/Users/me/src/landing/").project) == "landing")

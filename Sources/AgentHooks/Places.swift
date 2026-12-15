@@ -18,7 +18,7 @@ public struct Place: Equatable, Sendable {
     /// linked worktree's folder name, else the checked-out branch, else nil
     /// (the default branch, a detached head, or no git), cleaned by
     /// `cleanWorkspace`.
-    public static func at(cwd: String, home: String = NSHomeDirectory()) -> Place {
+    public static func at(cwd: String, home: String = NSHomeDirectory(), readingGit: Bool = true) -> Place {
         var path = cwd
         while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
         guard !path.isEmpty, path != "/" else { return Place(project: "unknown") }
@@ -32,6 +32,13 @@ public struct Place: Equatable, Sendable {
             project = parts[parts.count - 3]
         } else if parent == "worktrees", parts.count >= 4, parts[parts.count - 3].hasPrefix(".") {
             project = parts[parts.count - 4]
+        }
+
+        // A useful name without opening a folder: a listener can use it
+        // while optional Git metadata is read off its event loop.
+        if !readingGit {
+            let named = parent == ".worktrees" || parent == "worktrees"
+            return Place(project: project, workspace: named ? cleanWorkspace(parts.last ?? "") : nil)
         }
 
         let git = (path as NSString).appendingPathComponent(".git")
@@ -97,24 +104,56 @@ public struct Place: Equatable, Sendable {
 /// Places by working directory, so a folder's `.git` is read at most
 /// once every 30 s rather than on every hook, and a checkout's new
 /// branch still shows. Touch it from one queue.
-public final class Places {
+public final class Places: @unchecked Sendable {
     var places: [String: (place: Place, readAt: TimeInterval)] = [:]
+    private let lock = NSLock()
+    private let background: Bool
+    private let resolve: @Sendable (String) -> Place
+    private let queue = DispatchQueue(label: "agent-hooks.places", attributes: .concurrent)
+    private var pending: Set<String> = []
+    /// Optional metadata must not consume unbounded blocked workers.
+    static let maxPending = 4
     /// Folders remembered before the cache starts again.
     static let limit = 512
     /// Seconds a folder's place is kept before it's read again.
     static let keepFor: TimeInterval = 30
     let now: () -> TimeInterval
 
-    public init(now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+    /// Background mode returns a path-derived or cached name immediately.
+    /// An unavailable folder cannot hold an app's event loop or replay.
+    public init(background: Bool = false, now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+                resolve: @escaping @Sendable (String) -> Place = { Place.at(cwd: $0) }) {
+        self.background = background
         self.now = now
+        self.resolve = resolve
     }
 
     public func place(cwd: String) -> Place {
         let now = now()
-        if let kept = places[cwd], now - kept.readAt < Self.keepFor { return kept.place }
-        if places[cwd] == nil, places.count >= Self.limit { places.removeAll() }
-        let place = Place.at(cwd: cwd)
-        places[cwd] = (place, now)
+        if background {
+            return lock.withLock {
+                let kept = places[cwd]
+                if let kept, now - kept.readAt < Self.keepFor { return kept.place }
+                if !pending.contains(cwd), pending.count < Self.maxPending {
+                    pending.insert(cwd)
+                    queue.async { [self] in
+                        let place = resolve(cwd)
+                        lock.withLock {
+                            if places[cwd] == nil, places.count >= Self.limit { places.removeAll() }
+                            places[cwd] = (place, now)
+                            pending.remove(cwd)
+                        }
+                    }
+                }
+                return kept?.place ?? Place.at(cwd: cwd, readingGit: false)
+            }
+        }
+        if let kept = lock.withLock({ places[cwd] }), now - kept.readAt < Self.keepFor { return kept.place }
+        let place = resolve(cwd)
+        lock.withLock {
+            if places[cwd] == nil, places.count >= Self.limit { places.removeAll() }
+            places[cwd] = (place, now)
+        }
         return place
     }
 }

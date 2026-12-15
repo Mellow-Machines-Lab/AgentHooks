@@ -264,14 +264,25 @@ import Testing
         #expect(world.checks == 0)
     }
 
-    /// A Codex request whose agent runs shows after its grace however
+    /// A verified Codex request whose agent runs shows after its grace however
     /// long nobody ticked (the Mac slept).
     @Test func aCodexRequestWithItsAgentRunningShowsAfterASleep() {
+        send(.turn, .start, "UserPromptSubmit", agent: .codex)
+        send(.tool, .wait, "PermissionRequest", agent: .codex) { $0.tool = "shell"; $0.requiresUserInput = true }
+        now += SessionFold.safetyNetMs
+        #expect(tracker.advance(to: now).isEmpty)
+        #expect(state("codex/s1") == "needs_you")
+    }
+
+    /// A running agent and time passing still do not verify that its
+    /// permission candidate reached a person.
+    @Test func anUnverifiedCodexRequestDoesNotBecomeAttentionAfterASleep() {
         send(.turn, .start, "UserPromptSubmit", agent: .codex)
         send(.tool, .wait, "PermissionRequest", agent: .codex) { $0.tool = "shell" }
         now += SessionFold.safetyNetMs
         #expect(tracker.advance(to: now).isEmpty)
-        #expect(state("codex/s1") == "needs_you")
+        #expect(state("codex/s1") == "working")
+        #expect(tracker.sessions["codex/s1"]?.pendingSince == nil)
     }
 
     /// The sessions are checked at most every 5 s, and only those silent
