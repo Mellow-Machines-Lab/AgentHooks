@@ -128,6 +128,16 @@ agent's last message, up to 2,000 characters each, each tool call's
 its subcommand. Whole commands, tool output, a to-do's words, error
 text, file contents and transcripts never leave.
 
+Codex's built-in `request_user_input_async` has two optional hook-line
+fields. A successful `PostToolUse` carries `input_accepted` only when its
+structured result says `accepted: true`. A `UserPromptSubmit` with the
+complete `<send_user_message_question_reply>` envelope carries
+`input_reply` only when every question item refers to that same call.
+Both values are just the original `call_` ID, at most 128 ASCII bytes.
+The client checks the reply before shortening prompts. Even with
+`--keep-text`, a tagged reply, including a malformed one, sends no
+question or answer. Neither field reports a permission decision.
+
 Lines go only to Unix sockets in `~/.agent-hooks/sockets/`, a folder
 only you can write to, and never over the network.
 
@@ -424,20 +434,27 @@ It has to be right every time, and the hooks don't make that easy:
   repeats a request its own hook already made.
 - **Subagents ask alongside their parent**, so one session can have
   several requests open.
-- **Codex asks early.** Its hook fires before its automatic reviewer
+- **Codex checks permissions early.** Its permission hook fires before its automatic reviewer
   decides whether to ask you at all. The raw hook never counts as human
   attention, however long review or the approved tool takes. A caller must
   verify a human-facing request and set `requiresUserInput = true`; only
   then does its 2 s grace apply. Hook-only integrations have no Codex
   approval alerts until a verified attention source is connected.
+- **Codex can work while waiting for an answer.** A successful
+  `request_user_input_async` receipt paired with its active call immediately
+  adds the call ID to that session's `inputRequests`. Unrelated tools,
+  steering and compaction leave the wait in place. A structured reply removes
+  only its own ID in the same session. The last reply releases the wait
+  without starting a new turn. A terminal event closes outstanding questions
+  without counting them as answered.
 - **Project metadata is optional.** An app uses `Places(background: true)`
   so opening Git metadata in a blocked or unavailable folder never holds
   its listener or replay. The immediate fallback is a path-derived or
   cached name, and at most four background lookups can be outstanding.
 - **Hooks arrive late.** Some land after their session has ended, and
   mustn't bring it back.
-- **Nothing reports an answer.** No hook says you approved or pressed
-  Esc, so the next event has to say.
+- **Permission hooks lack a direct answer.** Later events tell the tracker
+  whether a verified permission request has ended.
 - **Nothing reports a session gone.** Close its terminal, archive it in
   its app, or `/clear` it, and the `SessionEnd` may never come. While
   the process runs, a request waits however long it's silent, up to a

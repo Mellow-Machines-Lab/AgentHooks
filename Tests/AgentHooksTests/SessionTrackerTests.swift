@@ -81,6 +81,60 @@ import Testing
         #expect(SessionTracker.codexGraceMs == 2000)
     }
 
+    private func question(_ id: String, start: Bool = true) {
+        if start {
+            send(.tool, .start, "PreToolUse", agent: .codex) { $0.tool = "request_user_input_async"; $0.toolUseID = id }
+        }
+        send(.tool, .end, "PostToolUse", agent: .codex) {
+            $0.tool = "request_user_input_async"; $0.toolUseID = id
+            $0.requiresUserInput = true; $0.asking = .input
+        }
+    }
+
+    private func reply(_ id: String, session: String = "s1") {
+        send(.tool, .end, "UserPromptSubmit", agent: .codex, session: session) { $0.inputReply = id }
+    }
+
+    @Test func onlyTheLastMatchingCodexReplyReleasesTheDesk() {
+        send(.turn, .start, "UserPromptSubmit", agent: .codex)
+        let turn = now
+        question("call_a")
+        let asked = now
+        question("call_b")
+        send(.tool, .wait, "PermissionRequest", agent: .codex) { $0.tool = "shell" }
+        send(.tool, .start, "PreToolUse", agent: .codex) { $0.tool = "web_search"; $0.toolUseID = "call_web" }
+        send(.tool, .end, "PostToolUse", agent: .codex) { $0.tool = "web_search"; $0.toolUseID = "call_web" }
+        reply("call_a", session: "s2")
+        reply("call_unknown")
+        #expect(state("codex/s2") == "gone")
+        #expect(tracker.sessions["codex/s1"]?.inputRequests == ["call_a", "call_b"])
+        reply("call_b")
+        reply("call_b")
+        question("call_b", start: false)
+        #expect(tracker.sessions["codex/s1"]?.inputRequests == ["call_a"])
+        #expect(tracker.sessions["codex/s1"]?.needsSince == asked)
+        #expect(state("codex/s1") == "needs_you")
+        reply("call_a")
+        question("call_a", start: false)
+        #expect(state("codex/s1") == "working")
+        #expect(tracker.sessions["codex/s1"]?.turn.startedAt == turn)
+    }
+
+    @Test func lateCodexQuestionsAndRepliesCannotReopenAFinishedTurn() {
+        send(.turn, .start, "UserPromptSubmit", agent: .codex)
+        question("call_open")
+        send(.tool, .start, "PreToolUse", agent: .codex) { $0.tool = "request_user_input_async"; $0.toolUseID = "call_late" }
+        send(.turn, .end, "Stop", agent: .codex) { $0.outcome = .done }
+        question("call_late", start: false)
+        reply("call_open")
+        #expect(state("codex/s1") == "idle")
+        #expect(tracker.sessions["codex/s1"]?.inputRequests.isEmpty == true)
+        send(.turn, .start, "UserPromptSubmit", agent: .codex)
+        question("call_new")
+        reply("call_open")
+        #expect(tracker.sessions["codex/s1"]?.inputRequests == ["call_new"])
+    }
+
     @Test func anUnverifiedCodexPermissionHookNeverNeedsThePerson() {
         for verified in [nil, false] as [Bool?] {
             let session = verified == nil ? "unknown-reviewer" : "automatic-reviewer"

@@ -90,6 +90,8 @@ public struct AgentEvent: Equatable, Codable, Sendable {
     /// pre-routing `PermissionRequest` hook cannot establish this, so the
     /// hook client leaves it nil. Only a verified attention source sets it.
     public var requiresUserInput: Bool?
+    /// The call ID of a structured Codex answer. A reply is not a new turn.
+    public var inputReply: String?
     /// The Claude `Notification` type a wait or a stop came as, which
     /// repeats a request its own hook makes.
     public var notice: String?
@@ -152,6 +154,7 @@ public struct AgentEvent: Equatable, Codable, Sendable {
     /// Its JSON keys, snake_case both ways, so an event an app wrote reads
     /// back as it was.
     enum CodingKeys: String, CodingKey {
+        case inputReply = "input_reply"
         case agent, kind, phase, hook, session, at, subagent, cwd, name, app, terminal, mode, source, prompt, tool, topic,
              program, glimpse, failed, error, asking, notice, outcome, message, process
         case fileType = "file_type", subagentType = "subagent_type", appSession = "app_session", toolUseID = "tool_use_id",

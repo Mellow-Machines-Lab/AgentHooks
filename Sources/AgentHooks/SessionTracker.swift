@@ -97,6 +97,9 @@ public final class SessionTracker {
         public internal(set) var askers: [String: String] = [:]
         /// What the request asks for, as its first asker said.
         public internal(set) var asking: AgentEvent.Asking?
+        /// Open asynchronous questions belong to this session and turn.
+        /// Ordinary tools continue running while the person considers them.
+        public internal(set) var inputRequests: Set<String> = []
         /// The tool calls running this turn, by key.
         public internal(set) var calls: [String: Call] = [:]
         /// The subagents seen starting this turn (`SubagentStart`) that
@@ -388,6 +391,19 @@ public final class SessionTracker {
         // A finished call: a result with a tool (an `ElicitationResult` has none).
         let done = event.kind == .tool && event.phase == .end && tool != nil
         guard fold.admits(event, step, key: key, known: sessions[key] != nil) else { return nil }
+        // Stale answers never start work, revive a session or affect a
+        // different request. Only the last answer releases this desk.
+        if event.agent == .codex, let id = event.inputReply {
+            guard event.hook == "UserPromptSubmit", event.kind == .tool, event.phase == .end,
+                  var s = sessions[key], s.inputRequests.remove(id) != nil else { return nil }
+            if s.inputRequests.isEmpty {
+                clearRequest(&s, now)
+                s.working = s.turn.startedAt != nil
+            }
+            s.lastEventAt = now
+            sessions[key] = s
+            return .other
+        }
         let place = event.cwd.map(self.place)
         var s = sessions[key] ?? Session(agent: event.agent, id: event.session, project: place?.project ?? "unknown",
                                          lastEventAt: now, order: fold.takeOrder())
@@ -512,7 +528,15 @@ public final class SessionTracker {
         // request from "anyone" is answered by any event, but by a call only
         // after its first second: a sibling's can land between a
         // `Notification` and its request's own hook.
-        if waiting {
+        if !s.inputRequests.isEmpty {
+            // A fresh tool, additional instructions or compaction aren't
+            // answers. Stop and Interrupt retire outstanding questions.
+            switch step {
+            case .turnEnd, .turnFailed, .turnStopped, .sessionEnd:
+                clearRequest(&s, now)
+            default: break
+            }
+        } else if waiting {
             let asker = event.subagent ?? ""
             let before = s.askers
             defer { denied(&s, before: before, event) }
@@ -556,7 +580,24 @@ public final class SessionTracker {
             var late = false
             if done {
                 late = s.turn.callEnded(event).late
-                change = .callEnded(endCall(&s, event), late: late)
+                let call = endCall(&s, event)
+                change = .callEnded(call, late: late)
+                // Pair with a live start. A duplicate result, a late one
+                // after Stop, or an old hook with no receipt cannot ask.
+                if !late, event.agent == .codex, event.hook == "PostToolUse",
+                   event.requiresUserInput == true, event.asking == .input,
+                   tool == Mapping.asyncQuestion, let id = event.toolUseID,
+                   call?.tool == Mapping.asyncQuestion, s.turn.startedAt != nil,
+                   !waiting || !s.inputRequests.isEmpty {
+                    if s.inputRequests.isEmpty {
+                        s.asking = .input
+                        s.askers = ["": Mapping.asyncQuestion]
+                        s.requestRef = ref
+                        s.needsSince = now
+                        s.request = takeRequest()
+                    }
+                    s.inputRequests.insert(id)
+                }
             } else if let tool {
                 s.turn.callStarted(event)
                 s.calledSinceClear = true
@@ -582,6 +623,7 @@ public final class SessionTracker {
         case .needsYou, .subagentStart, .subagentEnd:
             break
         }
+        if !s.inputRequests.isEmpty { s.working = false }
         sessions[key] = s
         return change
     }
@@ -610,6 +652,7 @@ public final class SessionTracker {
 
     /// Nobody is waiting on the session any more.
     func clearRequest(_ s: inout Session, _ now: Int64) {
+        s.inputRequests.removeAll()
         s.needsSince = nil
         s.pendingSince = nil
         s.askers.removeAll()

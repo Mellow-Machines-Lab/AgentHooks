@@ -97,6 +97,7 @@ Each event says two things:
 | A tool is about to run | `PreToolUse` | `PreToolUse` | `tool` `start` |
 | The agent asks your permission | `PermissionRequest` | `PermissionRequest` | `tool` `wait` |
 | The agent asks you a question | `Elicitation` | | `tool` `wait` |
+| Codex posts a question or receives its reply | | `PostToolUse`, `UserPromptSubmit` | `tool` `end` with input evidence |
 | A tool finished | `PostToolUse`, `PostToolUseFailure` | `PostToolUse` | `tool` `end` |
 | The agent finished its turn | `Stop`, `StopFailure` | `Stop` | `turn` `end` |
 | You pressed Esc | an interrupted tool call | `Interrupt` | `turn` `end` |
@@ -105,13 +106,18 @@ Each event says two things:
 
 The library's `SessionTracker` follows the events and keeps each session
 **working**, **idle** or **needs you**, with its turn and its to-do list.
-Codex's `PermissionRequest` runs before automatic approval routing: it is
-logged as a permission candidate, but never makes a session **needs you**
-by itself. A caller with a verified human-facing attention source must set
-`AgentEvent.requiresUserInput = true`; the hook client cannot set it. A
-two-second grace applies only to those verified Codex requests. Hook-only
-Codex integrations therefore follow work and finishes, with approval alerts
-unavailable rather than guessed. Claude's attention handling is unchanged.
+Codex's `PermissionRequest` runs before automatic approval routing. Permission
+alerts require an independently verified prompt with
+`AgentEvent.requiresUserInput = true` and a two-second grace period. The
+permission hook alone cannot provide this evidence.
+
+Codex can keep working while a question is open. When a live
+`request_user_input_async` call returns `accepted: true`, the tracker marks
+that session **needs you** immediately. Only a matching structured reply
+answers each question. The last answer releases the session. Ending the turn
+closes unanswered questions. The hook sends only the call ID for correlation
+and omits the question and reply text. Claude's attention handling is unchanged.
+
 Apps can use `Places(background: true)` for project names: it returns a
 path-derived or cached name immediately, with optional Git metadata read
 in the background by at most four workers. A blocked folder cannot stall

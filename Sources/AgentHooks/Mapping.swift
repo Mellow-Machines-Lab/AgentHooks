@@ -82,6 +82,9 @@ public enum Mapping {
             if line.interrupt { return (.turn, .end) }
             return claudeByHook[line.hook] ?? nil
         case .codex:
+            // A structured answer arrives as UserPromptSubmit while the
+            // original turn is still doing work. No new prompt or tool.
+            if line.hook == "UserPromptSubmit", line.inputReply != nil { return (.tool, .end) }
             return codexByHook[line.hook]
         }
     }
@@ -125,8 +128,18 @@ public enum Mapping {
             let forInput = line.hook == "Elicitation" || notice == "elicitation_dialog"
             e.asking = forInput ? .input : .permission
         case (.tool, .end):
+            if !claude, line.hook == "UserPromptSubmit", let answer = line.inputReply {
+                e.inputReply = answer
+                break
+            }
             e.tool = line.tool
             e.toolUseID = line.toolUseID
+            // The call has ended. Only its accepted result opens a question.
+            if !claude, line.hook == "PostToolUse", line.tool == asyncQuestion,
+               let accepted = line.inputAccepted, accepted == line.toolUseID {
+                e.requiresUserInput = true
+                e.asking = .input
+            }
             e.topic = line.topic
             e.program = line.program
             e.glimpse = line.glimpse
@@ -167,4 +180,6 @@ public enum Mapping {
         e.process = line.process
         return e
     }
+
+    static let asyncQuestion = "request_user_input_async"
 }

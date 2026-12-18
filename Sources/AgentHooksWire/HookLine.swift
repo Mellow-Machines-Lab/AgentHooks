@@ -37,6 +37,10 @@ public struct HookLine: Equatable, Sendable {
     public var toolError: String?
     /// The tool call's ID, to pair its `PreToolUse` with its result.
     public var toolUseID: String?
+    /// Codex accepted a question for the person, or submitted its reply.
+    /// Each carries the original call ID alone.
+    public var inputAccepted: String?
+    public var inputReply: String?
     /// Claude's `agent_type`: what kind of subagent the hook fired in.
     public var agentType: String?
     /// Claude's `agent_id`: which subagent the hook fired in. Claude gives a
@@ -90,7 +94,8 @@ public struct HookLine: Equatable, Sendable {
 
     public init(agent: String, hook: String, session: String, cwd: String? = nil, tool: String? = nil,
                 topic: String? = nil, program: String? = nil, fileType: String? = nil, error: String? = nil, kind: String? = nil, interrupt: Bool = false,
-                toolError: String? = nil, toolUseID: String? = nil, agentType: String? = nil,
+                toolError: String? = nil, toolUseID: String? = nil, inputAccepted: String? = nil,
+                inputReply: String? = nil, agentType: String? = nil,
                 agentID: String? = nil, message: String? = nil, prompt: String? = nil, name: String? = nil,
                 source: String? = nil, mode: String? = nil, app: String? = nil, appSession: String? = nil,
                 terminal: TerminalTab? = nil, linesAdded: Int? = nil, linesRemoved: Int? = nil,
@@ -109,6 +114,8 @@ public struct HookLine: Equatable, Sendable {
         self.interrupt = interrupt
         self.toolError = toolError
         self.toolUseID = toolUseID
+        self.inputAccepted = inputAccepted
+        self.inputReply = inputReply
         self.agentType = agentType
         self.agentID = agentID
         self.message = message
@@ -199,6 +206,10 @@ public struct HookLine: Equatable, Sendable {
         case "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest":
             line.tool = string(json["tool_name"])
             line.toolUseID = string(json["tool_use_id"])
+            if agent == "codex", line.tool == codexQuestion {
+                line.toolUseID = codexCallID(json["tool_use_id"])
+                if hook == "PostToolUse", codexAccepted(json) { line.inputAccepted = line.toolUseID }
+            }
             if hook != "PermissionRequest" {
                 line.topic = Topic.tag(tool: line.tool, input: json["tool_input"], extra: topics)
                 line.program = Program.word(tool: line.tool, input: json["tool_input"], own: words, wide: keepText)
@@ -222,7 +233,12 @@ public struct HookLine: Equatable, Sendable {
                 line.toolError = ToolError.classify(json["error"] as? String)
             }
         case "UserPromptSubmit":
-            if keepText { line.prompt = string(json["prompt"], max: maxMessage).flatMap { typedForYou($0) ? nil : $0 } }
+            if agent == "codex", let prompt = json["prompt"] as? String, taggedReply(prompt) {
+                // Read the whole envelope before any prompt length limit.
+                line.inputReply = codexReplyID(prompt)
+            } else if keepText {
+                line.prompt = string(json["prompt"], max: maxMessage).flatMap { typedForYou($0) ? nil : $0 }
+            }
         case "Stop":
             if keepText { line.message = string(json["last_assistant_message"], max: maxMessage) }
         case "StopFailure":
@@ -255,6 +271,7 @@ public struct HookLine: Equatable, Sendable {
         if ["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest"].contains(hook) {
             line.tool = field("tool_name")
             line.toolUseID = field("tool_use_id")
+            if agent == "codex", line.tool == codexQuestion { line.toolUseID = codexCallID(line.toolUseID) }
         }
         return line
     }
@@ -271,6 +288,7 @@ public struct HookLine: Equatable, Sendable {
         ("cwd", \.cwd), ("tool", \.tool), ("topic", \.topic), ("program", \.program), ("glimpse", \.glimpse),
         ("file_type", \.fileType), ("error", \.error), ("kind", \.kind),
         ("tool_error", \.toolError), ("tool_use_id", \.toolUseID), ("agent_type", \.agentType),
+        ("input_accepted", \.inputAccepted), ("input_reply", \.inputReply),
         ("agent_id", \.agentID), ("message", \.message), ("prompt", \.prompt), ("name", \.name),
         ("source", \.source), ("mode", \.mode), ("app", \.app), ("app_session", \.appSession),
         ("todo_id", \.todoID), ("todo_status", \.todoStatus),
@@ -293,7 +311,11 @@ public struct HookLine: Equatable, Sendable {
     public func encoded() -> Data {
         var object: [String: Any] = ["agent": agent, "hook": hook, "session": session, "ts": ts]
         if interrupt { object["interrupt"] = true }
-        for (key, field) in Self.wire { if let value = self[keyPath: field] { object[key] = value } }
+        var line = self
+        if inputAccepted != nil || inputReply != nil || (agent == "codex" && prompt != nil) {
+            line.checkCodexInput(prompt: prompt)
+        }
+        for (key, field) in Self.wire { if let value = line[keyPath: field] { object[key] = value } }
         if let linesAdded { object["lines_added"] = linesAdded }
         if let linesRemoved { object["lines_removed"] = linesRemoved }
         if let todosDone { object["todos_done"] = todosDone }
@@ -323,6 +345,7 @@ public struct HookLine: Equatable, Sendable {
         for (key, field) in wire {
             line[keyPath: field] = string(object[key], max: key == "message" || key == "prompt" ? maxMessage : maxField)
         }
+        line.checkCodexInput(prompt: object["prompt"] as? String)
         line.linesAdded = count(object["lines_added"])
         line.linesRemoved = count(object["lines_removed"])
         line.todosDone = count(object["todos_done"])
