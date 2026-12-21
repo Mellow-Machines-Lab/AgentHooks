@@ -111,6 +111,12 @@ alerts require an independently verified prompt with
 `AgentEvent.requiresUserInput = true` and a two-second grace period. The
 permission hook alone cannot provide this evidence.
 
+A host that independently verifies a visible prompt can also use
+`permissionDisplay(for:since:)` for display alone. Pass a live session
+with no open or pending request. Retain that copy for a stable request
+number while the prompt is visible. Tracked requests take precedence.
+This consumes one request number and leaves the tracked session unchanged.
+
 Codex can keep working while a question is open. When a live
 `request_user_input_async` call returns `accepted: true`, the tracker marks
 that session **needs you** immediately. Only a matching structured reply

@@ -205,6 +205,55 @@ import Testing
         send(.tool, .end, "PostToolUse", agent: .codex) { $0.tool = "shell"; $0.toolUseID = id }
     }
 
+    @Test func aPermissionDisplayBorrowsOnlyARequestNumber() throws {
+        let key = "codex/s1"
+        send(.turn, .start, "UserPromptSubmit", agent: .codex)
+        permission()
+        now += SessionTracker.codexGraceMs
+        tracker.advance(to: now)
+        result()
+        let live = try #require(tracker.sessions[key])
+        let shown = tracker.permissionDisplay(for: live, since: now + 50)
+        #expect(shown.key == key)
+        #expect(shown.project == live.project)
+        #expect(shown.lastEventAt == live.lastEventAt)
+        #expect(shown.request == 102)
+        #expect(shown.needsSince == now + 50)
+        #expect(shown.asking == .permission)
+        #expect(shown.askers == ["": ""])
+        #expect(!shown.working)
+        #expect(shown.pendingSince == nil)
+        #expect(shown.requestRef == nil, "a display has no event, even after a tracked request")
+        #expect(state(key) == "working")
+        #expect(tracker.sessions[key]?.request == live.request)
+        #expect(tracker.sessions[key]?.needsSince == nil)
+        #expect(tracker.grouped(at: now).waiting.isEmpty)
+
+        question("call_q")
+        #expect(tracker.sessions[key]?.request == 103)
+        #expect(tracker.sessions[key]?.asking == .input)
+        #expect(shown.request == 102)
+    }
+
+    @Test func aPermissionDisplayDefersToPendingAndVisibleRequests() throws {
+        let key = "codex/s1"
+        send(.turn, .start, "UserPromptSubmit", agent: .codex)
+        permission()
+        let pending = try #require(tracker.sessions[key])
+        let duringGrace = tracker.permissionDisplay(for: pending, since: now)
+        #expect(duringGrace.pendingSince == now)
+        #expect(duringGrace.needsSince == nil)
+        #expect(tracker.lastRequest == 100)
+
+        question("call_q")
+        let waiting = try #require(tracker.sessions[key])
+        let duringQuestion = tracker.permissionDisplay(for: waiting, since: now + 20)
+        #expect(duringQuestion.asking == .input)
+        #expect(duringQuestion.needsSince == waiting.needsSince)
+        #expect(duringQuestion.request == waiting.request)
+        #expect(tracker.lastRequest == 101)
+    }
+
     @Test func twoVerifiedCallsKeepSeparateDeadlinesAndIgnoreAmbiguousResults() {
         let key = "codex/s1"
         send(.turn, .start, "UserPromptSubmit", agent: .codex)

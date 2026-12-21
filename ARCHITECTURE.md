@@ -440,6 +440,14 @@ It has to be right every time, and the hooks don't make that easy:
   verify a human-facing request and set `requiresUserInput = true`; only
   then does its 2 s grace apply. Hook-only integrations have no Codex
   approval alerts until a verified attention source is connected.
+- **A separate display can show a confirmed prompt.** A host that
+  independently verifies an on-screen permission can call
+  `permissionDisplay(for:since:)` once for that prompt. Pass a live
+  session with no tracked wait. The copy uses the next request number
+  and has no event reference. Keep it until the prompt disappears or a
+  native wait takes precedence, including during grace. The tracker
+  records no event and its session table stays unchanged. A raw
+  permission hook alone is never evidence for this display.
 - **Codex can work while waiting for an answer.** A successful
   `request_user_input_async` receipt paired with its active call immediately
   adds the call ID to that session's `inputRequests`. Unrelated tools,
