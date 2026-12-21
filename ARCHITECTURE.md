@@ -458,7 +458,11 @@ It has to be right every time, and the hooks don't make that easy:
   steering and compaction leave the wait in place. A structured reply removes
   only its own ID in the same session. The last reply releases the wait
   without starting a new turn. A terminal event closes outstanding questions
-  without counting them as answered.
+  without counting them as answered. If a verified permission overlaps,
+  the first visible request stays up. Once it clears the other appears with
+  its own request number and original timing. A question can show immediately
+  during a permission's grace period. Only an accepted question's matching
+  reply releases it, and that reply leaves any permission in place.
 - **Project metadata is optional.** An app uses `Places(background: true)`
   so opening Git metadata in a blocked or unavailable folder never holds
   its listener or replay. The immediate fallback is a path-derived or
@@ -466,7 +470,10 @@ It has to be right every time, and the hooks don't make that easy:
 - **Hooks arrive late.** Some land after their session has ended, and
   mustn't bring it back.
 - **Permission hooks lack a direct answer.** Later events tell the tracker
-  whether a verified permission request has ended.
+  whether a verified permission request has ended. When both events have
+  call IDs, a result for another call cannot clear the request, even for the
+  same tool. Without an ID the tracker falls back to the tool name. A
+  single ambiguous result cannot clear multiple Codex requests.
 - **Nothing reports a session gone.** Close its terminal, archive it in
   its app, or `/clear` it, and the `SessionEnd` may never come. While
   the process runs, a request waits however long it's silent, up to a
