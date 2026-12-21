@@ -114,9 +114,14 @@ permission hook alone cannot provide this evidence.
 Codex can keep working while a question is open. When a live
 `request_user_input_async` call returns `accepted: true`, the tracker marks
 that session **needs you** immediately. Only a matching structured reply
-answers each question. The last answer releases the session. Ending the turn
-closes unanswered questions. The hook sends only the call ID for correlation
-and omits the question and reply text. Claude's attention handling is unchanged.
+answers each question. The last answer clears the question wait. An overlapping
+verified approval stays pending until its own call resolves. The first visible
+request stays in front, and the next keeps its original wait time. Ending the
+turn closes unanswered questions. The hook omits the question and reply text.
+
+For Claude and Codex, a result with a different call ID cannot answer a
+permission request just because two calls used the same tool. Older clients
+without call IDs still use the available tool and activity signals.
 
 Apps can use `Places(background: true)` for project names: it returns a
 path-derived or cached name immediately, with optional Git metadata read

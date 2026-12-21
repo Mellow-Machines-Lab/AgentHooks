@@ -167,6 +167,156 @@ import Testing
         #expect(tracker.sessions["codex/s1"]?.askers == ["": "Bash"])
     }
 
+    @Test func aSameToolSiblingDoesNotClearTheAskingCall() {
+        for agent in [Agent.claude, .codex] {
+            let key = agent.rawValue + "/s1"
+            send(.turn, .start, "UserPromptSubmit", agent: agent)
+            for id in ["call_a", "call_b"] {
+                send(.tool, .start, "PreToolUse", agent: agent) { $0.tool = "Bash"; $0.toolUseID = id }
+            }
+            send(.tool, .wait, "PermissionRequest", agent: agent) {
+                $0.tool = "Bash"; $0.toolUseID = "call_a"; $0.asking = .permission
+                if agent == .codex { $0.requiresUserInput = true }
+            }
+            now += SessionTracker.codexGraceMs
+            tracker.advance(to: now)
+            let request = tracker.sessions[key]?.request
+            #expect(state(key) == "needs_you")
+            send(.tool, .end, "PostToolUse", agent: agent) { $0.tool = "Bash"; $0.toolUseID = "call_b" }
+            #expect(state(key) == "needs_you")
+            #expect(tracker.sessions[key]?.request == request)
+            send(.tool, .start, "PreToolUse", agent: agent) { $0.tool = "Bash"; $0.toolUseID = "call_c" }
+            #expect(state(key) == "needs_you")
+            send(.tool, .end, "PostToolUse", agent: agent) { $0.tool = "Bash"; $0.toolUseID = "call_a" }
+            #expect(state(key) == "working")
+        }
+    }
+
+    // A verified permission is injected by the caller. No raw Codex
+    // PermissionRequest, including one with a matching call ID, verifies it.
+    private func permission(_ id: String = "call_p", ref: Int = 10) {
+        now += 100
+        tracker.handle(AgentEvent(agent: .codex, kind: .tool, phase: .wait, hook: "VerifiedAttention",
+                                  session: "s1", at: now, tool: "shell", toolUseID: id,
+                                  asking: .permission, requiresUserInput: true), ref: ref)
+    }
+
+    private func result(_ id: String = "call_p") {
+        send(.tool, .end, "PostToolUse", agent: .codex) { $0.tool = "shell"; $0.toolUseID = id }
+    }
+
+    @Test func twoVerifiedCallsKeepSeparateDeadlinesAndIgnoreAmbiguousResults() {
+        let key = "codex/s1"
+        send(.turn, .start, "UserPromptSubmit", agent: .codex)
+        permission("call_a")
+        let firstDue = now + SessionTracker.codexGraceMs
+        permission("call_b", ref: 11)
+        let secondDue = now + SessionTracker.codexGraceMs
+        permission("call_a", ref: 12)
+        now = secondDue
+        tracker.advance(to: now)
+        let first = tracker.sessions[key]?.request
+        #expect(tracker.sessions[key]?.needsSince == firstDue)
+        #expect(tracker.sessions[key]?.requestRef == 10)
+        send(.tool, .end, "PostToolUse", agent: .codex) { $0.tool = "shell" }
+        #expect(tracker.sessions[key]?.request == first)
+        result("call_a")
+        #expect(tracker.sessions[key]?.needsSince == secondDue)
+        #expect(tracker.sessions[key]?.requestRef == 11)
+        #expect(tracker.sessions[key]?.request != first)
+        send(.tool, .end, "PostToolUse", agent: .codex) { $0.tool = "shell" }
+        #expect(state(key) == "working", "a single candidate preserves the fallback for older clients")
+    }
+
+    @Test func aConfirmedQuestionOutlivesTheVisiblePermission() {
+        let key = "codex/s1"
+        send(.turn, .start, "UserPromptSubmit", agent: .codex)
+        send(.tool, .start, "PreToolUse", agent: .codex) { $0.tool = "request_user_input_async"; $0.toolUseID = "call_q" }
+        permission()
+        now += SessionTracker.codexGraceMs
+        tracker.advance(to: now)
+        let shown = tracker.sessions[key]?.request
+        question("call_q", start: false)
+        let asked = now
+        #expect(tracker.sessions[key]?.inputRequests == ["call_q"])
+        #expect(tracker.sessions[key]?.request == shown)
+        #expect(tracker.sessions[key]?.asking == .permission)
+        result()
+        #expect(state(key) == "needs_you")
+        #expect(tracker.sessions[key]?.asking == .input)
+        #expect(tracker.sessions[key]?.request != shown)
+        #expect(tracker.sessions[key]?.needsSince == asked)
+        #expect(tracker.sessions[key]?.askers == ["": "request_user_input_async"])
+        reply("call_q")
+        #expect(state(key) == "working")
+    }
+
+    @Test func replyingToQuestionsDoesNotResolveTheOverlappingPermission() {
+        let key = "codex/s1"
+        send(.turn, .start, "UserPromptSubmit", agent: .codex)
+        question("call_q")
+        let shown = tracker.sessions[key]?.request
+        permission()
+        let due = now + SessionTracker.codexGraceMs
+        question("call_r")
+        now = due + 100
+        tracker.advance(to: now)
+        reply("call_r")
+        #expect(tracker.sessions[key]?.request == shown)
+        #expect(tracker.sessions[key]?.asking == .input)
+        #expect(tracker.sessions[key]?.askers == ["": "request_user_input_async"])
+        reply("call_q")
+        #expect(state(key) == "needs_you")
+        #expect(tracker.sessions[key]?.asking == .permission)
+        #expect(tracker.sessions[key]?.request != shown)
+        #expect(tracker.sessions[key]?.needsSince == due)
+        #expect(tracker.sessions[key]?.requestRef == 10)
+        result()
+        #expect(state(key) == "working")
+    }
+
+    @Test func aQuestionShowsDuringGraceAndThePendingPermissionKeepsItsDeadline() {
+        let key = "codex/s1"
+        send(.turn, .start, "UserPromptSubmit", agent: .codex)
+        permission()
+        let asked = now
+        question("call_q")
+        #expect(state(key) == "needs_you")
+        #expect(tracker.sessions[key]?.asking == .input)
+        reply("call_q")
+        #expect(tracker.sessions[key]?.pendingSince == asked)
+        #expect(state(key) == "working")
+        now = asked + SessionTracker.codexGraceMs
+        tracker.advance(to: now)
+        #expect(state(key) == "needs_you")
+        #expect(tracker.sessions[key]?.asking == .permission)
+        result()
+        #expect(state(key) == "working")
+    }
+
+    @Test func aHiddenPermissionCanFinishBeforeTheLastReplyAndCannotComeBack() {
+        let key = "codex/s1"
+        send(.turn, .start, "UserPromptSubmit", agent: .codex)
+        question("call_q")
+        let request = tracker.sessions[key]?.request
+        permission()
+        result()
+        #expect(tracker.sessions[key]?.request == request)
+        reply("call_q")
+        now += SessionTracker.codexGraceMs
+        tracker.advance(to: now)
+        #expect(state(key) == "working")
+        permission("call_next")
+        question("call_next_q")
+        send(.turn, .end, "Interrupt", agent: .codex) { $0.outcome = .stopped }
+        reply("call_next_q")
+        now += SessionTracker.codexGraceMs
+        tracker.advance(to: now)
+        #expect(state(key) == "idle")
+        #expect(tracker.sessions[key]?.inputRequests.isEmpty == true)
+        #expect(tracker.sessions[key]?.pendingSince == nil)
+    }
+
     @Test func aNotificationAndItsOwnHookCountOnce() {
         send(.turn, .start, "UserPromptSubmit")
         send(.tool, .wait, "Notification") { $0.notice = "permission_prompt" }

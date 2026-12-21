@@ -43,6 +43,19 @@ public final class SessionTracker {
         }
     }
 
+    // Codex can ask a question while an independently verified permission
+    // is pending. Only one is shown per session. Questions share a single
+    // wait until the last matching reply, permissions belong to their calls.
+    struct CodexWait: Sendable {
+        enum Kind: Equatable, Sendable { case questions, permission(String?) }
+        let kind: Kind
+        let tool: String
+        let asking: AgentEvent.Asking?
+        let at: Int64
+        let ref: Int?
+        var due: Int64 { kind == .questions ? at : at + SessionTracker.codexGraceMs }
+    }
+
     /// One session.
     public struct Session: Sendable {
         public let agent: Agent
@@ -100,6 +113,10 @@ public final class SessionTracker {
         /// Open asynchronous questions belong to this session and turn.
         /// Ordinary tools continue running while the person considers them.
         public internal(set) var inputRequests: Set<String> = []
+        var codexWaits: [CodexWait] = []
+        var codexFront: CodexWait.Kind?
+        // Claude: the matching call, when its hook supplied an ID.
+        var askerCalls: [String: String] = [:]
         /// The tool calls running this turn, by key.
         public internal(set) var calls: [String: Call] = [:]
         /// The subagents seen starting this turn (`SubagentStart`) that
@@ -397,7 +414,7 @@ public final class SessionTracker {
             guard event.hook == "UserPromptSubmit", event.kind == .tool, event.phase == .end,
                   var s = sessions[key], s.inputRequests.remove(id) != nil else { return nil }
             if s.inputRequests.isEmpty {
-                clearRequest(&s, now)
+                s.codexWaits.removeAll { $0.kind == .questions }
                 s.working = s.turn.startedAt != nil
             }
             s.lastEventAt = now
@@ -428,10 +445,18 @@ public final class SessionTracker {
         // a slow review nor a running tool proves a person sees a prompt.
         // Keep the hook's session metadata, but never create an attention
         // request from it without a verified human-facing signal.
-        if step == .needsYou, event.agent == .codex, event.requiresUserInput != true {
+        if step == .needsYou, event.agent == .codex {
             s.lastEventAt = now
+            guard event.requiresUserInput == true else {
+                sessions[key] = s
+                return .other
+            }
+            let kind = CodexWait.Kind.permission(event.toolUseID)
+            if !s.codexWaits.contains(where: { $0.kind == kind }) {
+                s.codexWaits.append(CodexWait(kind: kind, tool: tool ?? "", asking: event.asking, at: now, ref: ref))
+            }
             sessions[key] = s
-            return .other
+            return .asked
         }
 
         if step == .needsYou {
@@ -455,19 +480,16 @@ public final class SessionTracker {
                         s.askers = [:]
                     }
                     s.askers[asker] = tool ?? ""
+                    s.askerCalls[asker] = event.toolUseID
                 }
             } else if !lateCopy {
                 s.askers = [asker: tool ?? ""]
                 s.asking = event.asking
                 s.requestRef = ref
-                if event.agent == .codex {
-                    s.pendingSince = now
-                    s.working = true
-                } else {
-                    s.needsSince = now
-                    s.request = takeRequest()
-                    s.working = false
-                }
+                s.askerCalls[asker] = event.toolUseID
+                s.needsSince = now
+                s.request = takeRequest()
+                s.working = false
             }
             s.lastEventAt = now
             sessions[key] = s
@@ -501,6 +523,7 @@ public final class SessionTracker {
                 if s.turn.startedAt == nil, s.calls.isEmpty, s.pendingSince == nil { s.working = false }
             }
             if waiting, let id = event.subagent, s.askers.removeValue(forKey: id) != nil {
+                s.askerCalls[id] = nil
                 if s.askers.isEmpty {
                     clearRequest(&s, now)
                     s.working = s.turn.startedAt != nil
@@ -514,7 +537,7 @@ public final class SessionTracker {
             return step == .subagentEnd ? .subagentEnded(returned: returned && s.turn.startedAt != nil) : .other
         }
 
-        // The asker's next event means it moved on, and so does any
+        // Claude: the asker's next event means it moved on, and so does any
         // turn-level event. A sibling subagent's tool calls don't answer
         // another agent's request. Claude's idle notice (a stopped `turn` end
         // with no tool) is turn-level too: Claude sits at its own prompt
@@ -528,20 +551,27 @@ public final class SessionTracker {
         // request from "anyone" is answered by any event, but by a call only
         // after its first second: a sibling's can land between a
         // `Notification` and its request's own hook.
-        if !s.inputRequests.isEmpty {
-            // A fresh tool, additional instructions or compaction aren't
-            // answers. Stop and Interrupt retire outstanding questions.
+        if waiting, event.agent == .codex {
             switch step {
             case .turnEnd, .turnFailed, .turnStopped, .sessionEnd:
                 clearRequest(&s, now)
+            case .activity:
+                if tool != Mapping.asyncQuestion {
+                    resolvePermission(&s, event, done: done)
+                }
+            case .turnStart, .sessionStart:
+                // Steering and compaction leave accepted questions open.
+                s.codexWaits.removeAll { $0.kind != .questions }
+                if s.codexWaits.isEmpty { s.working = s.turn.startedAt != nil }
             default: break
             }
         } else if waiting {
             let asker = event.subagent ?? ""
-            let before = s.askers
-            defer { denied(&s, before: before, event) }
-            let alongside = done && s.askers[asker].map { asked in
-                asked.isEmpty || tool.map { $0 != asked } == true
+            let before = s.askers, ids = s.askerCalls
+            defer { denied(&s, before: before, ids: ids, event) }
+            let alongside = s.askers[asker].map { asked in
+                if let id = ids[asker], let actual = event.toolUseID, done || asked == tool { return id != actual }
+                return done && (asked.isEmpty || tool.map { $0 != asked } == true)
             } == true
             let anyoneAnswered = s.askers[Self.anyone] != nil
                 && s.needsSince.map { now - $0 >= Self.noticeFirstMs } != false
@@ -550,6 +580,7 @@ public final class SessionTracker {
             } else if !alongside, s.askers.removeValue(forKey: asker) != nil, !s.askers.isEmpty {
                 anotherRequest(&s)
             }
+            if s.askers[asker] == nil { s.askerCalls[asker] = nil }
             if s.askers.isEmpty {
                 clearRequest(&s, now)
                 s.working = true
@@ -587,14 +618,10 @@ public final class SessionTracker {
                 if !late, event.agent == .codex, event.hook == "PostToolUse",
                    event.requiresUserInput == true, event.asking == .input,
                    tool == Mapping.asyncQuestion, let id = event.toolUseID,
-                   call?.tool == Mapping.asyncQuestion, s.turn.startedAt != nil,
-                   !waiting || !s.inputRequests.isEmpty {
+                   call?.tool == Mapping.asyncQuestion, s.turn.startedAt != nil {
                     if s.inputRequests.isEmpty {
-                        s.asking = .input
-                        s.askers = ["": Mapping.asyncQuestion]
-                        s.requestRef = ref
-                        s.needsSince = now
-                        s.request = takeRequest()
+                        s.codexWaits.append(CodexWait(kind: .questions, tool: Mapping.asyncQuestion, asking: .input,
+                                                     at: now, ref: ref))
                     }
                     s.inputRequests.insert(id)
                 }
@@ -623,19 +650,59 @@ public final class SessionTracker {
         case .needsYou, .subagentStart, .subagentEnd:
             break
         }
-        if !s.inputRequests.isEmpty { s.working = false }
+        if s.agent == .claude, s.needsSince != nil { s.working = false }
         sessions[key] = s
         return change
     }
 
-    /// A Codex request whose grace is over, and nothing answered, shows,
-    /// dated 2 s after it arrived.
+    /// A sibling can run the same tool. A known call ID wins. Fall back
+    /// to the previous tool/next-action rule only for a single candidate
+    /// missing an ID on one side. Never clear two waits with one result.
+    func resolvePermission(_ s: inout Session, _ event: AgentEvent, done: Bool) {
+        let exact = event.toolUseID.flatMap { id in s.codexWaits.firstIndex { $0.kind == .permission(id) } }
+        let index: Int
+        if let exact {
+            index = exact
+        } else {
+            let matches = s.codexWaits.indices.filter { i in
+                let wait = s.codexWaits[i]
+                guard case .permission(let id) = wait.kind, id == nil || event.toolUseID == nil else { return false }
+                return !done || (!wait.tool.isEmpty && wait.tool == event.tool)
+            }
+            guard matches.count == 1, let first = matches.first else { return }
+            index = first
+        }
+        let wait = s.codexWaits.remove(at: index)
+        if !done, case .permission(let id) = wait.kind {
+            discardDeniedCall(&s, asker: "", tool: wait.tool, id: id)
+        }
+    }
+
+    /// Project the earliest eligible wait onto the session. A question
+    /// shows immediately, even during a permission's grace. Changing the
+    /// prompt gets a new number, without resetting either wait's clock.
     func promote(_ s: inout Session, _ now: Int64) {
-        guard let pending = s.pendingSince, now - pending >= Self.codexGraceMs else { return }
-        s.pendingSince = nil
-        s.needsSince = pending + Self.codexGraceMs
-        s.request = takeRequest()
-        s.working = false
+        guard s.agent == .codex else { return }
+        let visible = s.codexWaits.first { $0.kind == s.codexFront }
+        guard let first = visible ?? s.codexWaits.min(by: { $0.due < $1.due }) else {
+            if waits(s) { clearRequest(&s, now) }
+            return
+        }
+        s.askers = ["": first.tool]
+        s.asking = first.asking
+        s.requestRef = first.ref
+        if visible == nil, first.due > now {
+            s.codexFront = nil
+            s.needsSince = nil
+            s.pendingSince = first.at
+            s.working = true
+        } else {
+            if s.codexFront != first.kind { s.request = takeRequest() }
+            s.codexFront = first.kind
+            s.needsSince = first.due
+            s.pendingSince = nil
+            s.working = false
+        }
     }
 
     /// A request's number, in the order requests start showing.
@@ -653,6 +720,9 @@ public final class SessionTracker {
     /// Nobody is waiting on the session any more.
     func clearRequest(_ s: inout Session, _ now: Int64) {
         s.inputRequests.removeAll()
+        s.codexWaits.removeAll()
+        s.codexFront = nil
+        s.askerCalls.removeAll()
         s.needsSince = nil
         s.pendingSince = nil
         s.askers.removeAll()
@@ -694,15 +764,23 @@ public final class SessionTracker {
     /// Each asker's latest call of the tool it asked for
     /// never runs, so it isn't running any more. `before` is who asked, and
     /// for which tool, before `event`.
-    func denied(_ s: inout Session, before: [String: String], _ event: AgentEvent) {
+    func denied(_ s: inout Session, before: [String: String], ids: [String: String], _ event: AgentEvent) {
         for (asker, tool) in before where !tool.isEmpty && s.askers[asker] == nil {
             let result = event.kind == .tool && event.phase == .end && (event.subagent ?? "") == asker
                 && event.tool == tool
             guard !result else { continue }
-            let latest = s.calls.filter { $0.value.by == asker && $0.value.tool == tool }
-                .max { $0.value.order < $1.value.order }
-            if let key = latest?.key { s.calls[key] = nil }
+            discardDeniedCall(&s, asker: asker, tool: tool, id: ids[asker])
         }
+    }
+
+    func discardDeniedCall(_ s: inout Session, asker: String, tool: String, id: String?) {
+        if let id {
+            if s.calls[id]?.by == asker { s.calls[id] = nil }
+            return
+        }
+        let latest = s.calls.filter { $0.value.by == asker && $0.value.tool == tool }
+            .max { $0.value.order < $1.value.order }
+        if let key = latest?.key { s.calls[key] = nil }
     }
 
     /// A helper starting (`SubagentStart`): the calls running are waiting
