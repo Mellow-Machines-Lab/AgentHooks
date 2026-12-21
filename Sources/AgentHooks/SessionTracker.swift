@@ -394,6 +394,24 @@ public final class SessionTracker {
         return (waiting, working, idle)
     }
 
+    /// A display copy for a permission the host independently verified on screen.
+    /// Pass a live session without an existing wait. A tracked request, even
+    /// one still in grace, takes precedence. Keep the copy for the lifetime
+    /// of the prompt so its number stays stable. Only the request counter
+    /// changes here. No event is emitted or tracked session updated.
+    public func permissionDisplay(for session: Session, since: Int64) -> Session {
+        guard !waits(session) else { return session }
+        var display = session
+        display.request = takeRequest()
+        display.needsSince = since
+        display.asking = .permission
+        display.askers = ["": ""]
+        display.working = false
+        display.pendingSince = nil
+        display.requestRef = nil
+        return display
+    }
+
     /// The number after `request`, back to 1 past `maxRequest`: never 0,
     /// which means none.
     public static func nextRequest(after request: Int) -> Int { request >= maxRequest ? 1 : request + 1 }
