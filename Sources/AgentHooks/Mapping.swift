@@ -118,6 +118,8 @@ public enum Mapping {
             e.program = line.program
             e.glimpse = line.glimpse
             e.fileType = line.fileType
+            e.job = line.job
+            e.helper = line.helper
             e.linesAdded = line.linesAdded
             e.linesRemoved = line.linesRemoved
             e.todosDone = line.todosDone
@@ -146,6 +148,8 @@ public enum Mapping {
             e.program = line.program
             e.glimpse = line.glimpse
             e.fileType = line.fileType
+            e.job = line.job
+            e.helper = line.helper
             e.linesAdded = line.linesAdded
             e.linesRemoved = line.linesRemoved
             e.todoID = line.todoID

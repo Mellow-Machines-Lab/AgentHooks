@@ -78,6 +78,11 @@ public struct AgentEvent: Equatable, Codable, Sendable {
     public var glimpse: String?
     /// An edit's file type, its first file's extension (`swift`).
     public var fileType: String?
+    /// On the call that sends a helper: its job, in its agent's few words,
+    /// with `--keep-text`; and on its end, the helper's `agent_id` when the
+    /// result says it, which a `SubagentStart` then has as its `subagent`.
+    public var job: String?
+    public var helper: String?
     /// An edit tool call's lines added and removed (`EditSize`): on a start,
     /// what it will change if it goes ahead; on an end, what it changed.
     /// Only counts, never the text.
@@ -160,7 +165,7 @@ public struct AgentEvent: Equatable, Codable, Sendable {
     enum CodingKeys: String, CodingKey {
         case inputReply = "input_reply"
         case agent, kind, phase, hook, session, at, subagent, cwd, name, app, terminal, mode, source, prompt, tool, topic,
-             program, glimpse, failed, error, asking, notice, outcome, message, process
+             program, glimpse, job, helper, failed, error, asking, notice, outcome, message, process
         case fileType = "file_type", subagentType = "subagent_type", appSession = "app_session", appThread = "app_thread", toolUseID = "tool_use_id",
              linesAdded = "lines_added", linesRemoved = "lines_removed", todoID = "todo_id", todoStatus = "todo_status",
              todosDone = "todos_done", todosTotal = "todos_total", requiresUserInput = "requires_user_input"

@@ -295,7 +295,7 @@ import Testing
 
     /// From every recorded payload, the only words that can
     /// reach the line are your prompt, the agent's last message, a tool
-    /// call's glimpse and a program's name, and only with `--keep-text`:
+    /// call's glimpse, a helper's job and a program's name, and only with `--keep-text`:
     /// no other tool input or output, a to-do's words, error text or
     /// transcript.
     @Test func testOnlyThePromptAndLastMessageFromAnyRecordedFixtureReachTheLine() throws {
@@ -308,7 +308,7 @@ import Testing
             let payloads = file.pathExtension == "json" ? [text] : text.split(separator: "\n").map(String.init)
             for raw in payloads where !raw.isEmpty {
                 let plain = HookLine.extract(agent: "claude", payload: Data(raw.utf8), ts: 0)
-                #expect(plain?.prompt == nil && plain?.message == nil && plain?.glimpse == nil,
+                #expect(plain?.prompt == nil && plain?.message == nil && plain?.glimpse == nil && plain?.job == nil,
                         "no words without --keep-text")
                 #expect(!(plain.map { String(decoding: $0.encoded(), as: UTF8.self) } ?? "").contains("PRIVATE"),
                         "\(file.lastPathComponent)")
@@ -321,6 +321,7 @@ import Testing
                 line.message = nil
                 line.glimpse = nil
                 line.program = nil
+                line.job = nil
                 #expect(!(String(decoding: line.encoded(), as: UTF8.self).contains("PRIVATE")), "\(file.lastPathComponent)")
             }
         }

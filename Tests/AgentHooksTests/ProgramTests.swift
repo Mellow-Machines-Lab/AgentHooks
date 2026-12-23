@@ -106,6 +106,26 @@ import Testing
         #expect(bare.program == "run" && bare.glimpse == nil)
     }
 
+    /// The call that sends a helper carries its job's few words, with
+    /// `--keep-text` alone, and never its prompt; its end, which helper.
+    @Test func testAHelpersCallCarriesItsJob() throws {
+        var payload: [String: Any] = [
+            "hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "Agent", "tool_use_id": "t1",
+            "tool_input": ["description": "Review\n the diff", "prompt": "PRIVATE"],
+        ]
+        let start = try #require(HookLine.extract(agent: "claude", json: payload, ts: 1, keepText: true))
+        #expect(start.job == "Review the diff" && start.helper == nil)
+        #expect(!String(decoding: start.encoded(), as: UTF8.self).contains("PRIVATE"))
+        #expect(HookLine.extract(agent: "claude", json: payload, ts: 1)?.job == nil)
+        payload["hook_event_name"] = "PostToolUse"
+        payload["tool_response"] = ["agentId": "a1", "prompt": "PRIVATE"]
+        let end = try #require(HookLine.extract(agent: "claude", json: payload, ts: 1, keepText: true))
+        let event = try #require(HookLine.decode(end.encoded()).flatMap { Mapping.event(from: $0) })
+        #expect(event.job == "Review the diff" && event.helper == "a1")
+        payload["tool_name"] = "Bash"
+        #expect(HookLine.extract(agent: "claude", json: payload, ts: 1, keepText: true)?.job == nil)
+    }
+
     /// The hook line carries the word and the file type from the payload,
     /// and never the command.
     @Test func testTheLineCarriesTheWordAndNotTheCommand() throws {

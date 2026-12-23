@@ -386,6 +386,8 @@ form, so an app that keeps events as JSON reads them back with a plain
 | `topic` | `tests` | What a command is about, without the command |
 | `program` | `git log` | On a shell call's `tool` start or end: its program, from a closed list, else `run`; with `--keep-text`, any program and its subcommand |
 | `glimpse` | `Core.swift maxWordBytes` | On a `tool` start or end, only with `--keep-text`: up to three pieces of what it touched, a space between each |
+| `job` | `Review the diff` | On the `tool` start or end that sends a helper, only with `--keep-text`: the few words its agent named the job with, never its prompt |
+| `helper` | `a1b2c3` | On that call's end: the helper's `agent_id`, when the result has it |
 | `file_type` | `swift` | On an edit's `tool` start or end: its first file's extension |
 | `lines_added`, `lines_removed` | `12`, `3` | On an edit's `tool` start or end: its size in lines, never its text |
 | `todo_id`, `todo_status` | `1`, `completed` | On a `tool` end: a task the agent created or updated, and its new status |

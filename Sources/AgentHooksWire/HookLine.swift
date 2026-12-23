@@ -25,6 +25,12 @@ public struct HookLine: Equatable, Sendable {
     public var glimpse: String?
     /// An edit's file type, its first file's extension (`swift`).
     public var fileType: String?
+    /// A helper's job, on the call that sends it (Claude's `Agent`), with
+    /// `--keep-text`: the few words its agent named it with (`Review the
+    /// diff`), never its prompt.
+    public var job: String?
+    /// The helper such a call sent, by its `agent_id`, once its result says.
+    public var helper: String?
     /// `StopFailure`'s error as a short class (`TurnError`), e.g.
     /// `rate_limit`; the error's text never leaves `agent-hook`.
     public var error: String?
@@ -221,6 +227,10 @@ public struct HookLine: Equatable, Sendable {
                     line.glimpse = pieces.isEmpty ? nil : pieces.joined(separator: " ")
                 }
                 line.fileType = Program.fileType(tool: line.tool, input: json["tool_input"])
+                if ToolKind.of(line.tool) == .subagent {
+                    if keepText { line.job = job(json["tool_input"]) }
+                    if hook == "PostToolUse" { line.helper = string((json["tool_response"] as? [String: Any])?["agentId"]) }
+                }
             }
             if hook == "PreToolUse" || hook == "PostToolUse",
                let size = EditSize.of(tool: line.tool, input: json["tool_input"],
@@ -280,6 +290,15 @@ public struct HookLine: Equatable, Sendable {
         return line
     }
 
+    /// The longest a job may be; a longer one is cut.
+    static let maxJob = 60
+
+    /// The words an agent named a helper's job with, on one line.
+    static func job(_ input: Any?) -> String? {
+        let words = ((input as? [String: Any])?["description"] as? String)?.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return string(words, max: maxJob)
+    }
+
     static func string(_ value: Any?, max: Int = maxField) -> String? {
         guard let s = value as? String, !s.isEmpty else { return nil }
         return s.count > max ? String(s.prefix(max)) : s
@@ -290,7 +309,7 @@ public struct HookLine: Equatable, Sendable {
     /// The optional text fields, by their names on the wire.
     static let wire: [(key: String, field: WritableKeyPath<HookLine, String?> & Sendable)] = [
         ("cwd", \.cwd), ("tool", \.tool), ("topic", \.topic), ("program", \.program), ("glimpse", \.glimpse),
-        ("file_type", \.fileType), ("error", \.error), ("kind", \.kind),
+        ("file_type", \.fileType), ("job", \.job), ("helper", \.helper), ("error", \.error), ("kind", \.kind),
         ("tool_error", \.toolError), ("tool_use_id", \.toolUseID), ("agent_type", \.agentType),
         ("input_accepted", \.inputAccepted), ("input_reply", \.inputReply),
         ("agent_id", \.agentID), ("message", \.message), ("prompt", \.prompt), ("name", \.name),
