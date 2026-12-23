@@ -235,6 +235,19 @@ import Testing
         #expect(send(.turn, .start, "UserPromptSubmit") == .turnStarted, "a new prompt brings it back")
     }
 
+    /// Stop pressed in the Claude app, on a prompt or between calls: only
+    /// `Interrupt` comes, with no idle notice after it.
+    @Test func anInterruptAloneClearsARequestAndEndsTheTurn() {
+        send(.turn, .start, "UserPromptSubmit")
+        send(.tool, .wait, "PermissionRequest") { $0.tool = "Bash"; $0.asking = .permission }
+        #expect(state() == "needs_you")
+        #expect(send(.turn, .end, "Interrupt") { $0.outcome = .stopped } == .turnEnded(.stopped, endedTurn: true))
+        #expect(state() == "idle")
+        send(.turn, .start, "UserPromptSubmit")
+        send(.turn, .end, "Interrupt") { $0.outcome = .stopped }
+        #expect(state() == "idle")
+    }
+
     @Test func anIdleNoticeFromBeforeThePromptIsStale() {
         send(.turn, .start, "UserPromptSubmit")
         #expect(send(.turn, .end, "Notification", after: 5000) { $0.outcome = .stopped; $0.notice = "idle_prompt" } == nil)

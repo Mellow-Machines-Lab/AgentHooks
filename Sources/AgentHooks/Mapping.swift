@@ -24,6 +24,7 @@ public enum Mapping {
         ("ElicitationResult", (.tool, .end)),
         ("Stop", (.turn, .end)),
         ("StopFailure", (.turn, .end)),
+        ("Interrupt", (.turn, .end)),
         ("SubagentStart", (.subagent, .start)),
         ("SubagentStop", (.subagent, .end)),
         ("SessionEnd", (.session, .end)),
@@ -78,7 +79,8 @@ public enum Mapping {
                 if line.kind.map(askingNotifications.contains) == true { return (.tool, .wait) }
                 return line.kind == idleNotification ? (.turn, .end) : nil
             }
-            // Esc: Claude sends no `Stop` for a turn you interrupt.
+            // Esc during a call, from a Claude Code older than 2.1.335, which
+            // has no `Interrupt`; a newer one sends that for every stop.
             if line.interrupt { return (.turn, .end) }
             return claudeByHook[line.hook] ?? nil
         case .codex:
@@ -164,7 +166,7 @@ public enum Mapping {
                 e.outcome = .done
                 e.message = line.message
             } else {
-                // Esc, Codex's `Interrupt` or Claude's idle notice: over
+                // `Interrupt`, an interrupted call or Claude's idle notice: over
                 // without finishing.
                 e.outcome = .stopped
                 e.tool = line.tool  // an interrupted call; the idle notice has none

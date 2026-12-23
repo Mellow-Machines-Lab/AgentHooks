@@ -339,7 +339,7 @@ it's about) and a **phase** (where that thing is):
 | `ElicitationResult` | ✓ | | `tool` end |
 | `Stop` | ✓ | ✓ | `turn` end, `done` |
 | `StopFailure` | ✓ | | `turn` end, `failed` |
-| `Interrupt` (Esc) | | ✓ | `turn` end, `stopped` |
+| `Interrupt` (Esc, Stop) | ✓ from 2.1.335 | ✓ | `turn` end, `stopped` |
 | An interrupted tool call (Esc) | ✓ | | `turn` end, `stopped` |
 | `Notification`, idle at the prompt | ✓ | | `turn` end, `stopped` |
 | `SubagentStart`, `SubagentStop` | ✓ | | `subagent` start, end |

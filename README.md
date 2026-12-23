@@ -100,7 +100,7 @@ Each event says two things:
 | Codex posts a question or receives its reply | | `PostToolUse`, `UserPromptSubmit` | `tool` `end` with input evidence |
 | A tool finished | `PostToolUse`, `PostToolUseFailure` | `PostToolUse` | `tool` `end` |
 | The agent finished its turn | `Stop`, `StopFailure` | `Stop` | `turn` `end` |
-| You pressed Esc | an interrupted tool call | `Interrupt` | `turn` `end` |
+| You pressed Esc or Stop | `Interrupt` (2.1.335 and later), an interrupted tool call | `Interrupt` | `turn` `end` |
 | A subagent started, or finished | `SubagentStart`, `SubagentStop` | | `subagent` `start`, `end` |
 | The session closed | `SessionEnd` | `SessionEnd` | `session` `end` |
 

@@ -31,7 +31,7 @@ import Testing
         #expect(shape(line("claude", "Notification", kind: "auth_success")) == nil, "a type it doesn't map")
         #expect(shape(line("claude", "PreCompact")) == nil)
         #expect(shape(line("cursor", "Stop")) == nil, "an agent it doesn't know")
-        #expect(Mapping.hooks(.claude).count == 14)
+        #expect(Mapping.hooks(.claude).count == 15)
         #expect(Mapping.hooks(.codex).count == 9)
     }
 
@@ -62,6 +62,7 @@ import Testing
         #expect(esc.outcome == .stopped)
         #expect(esc.tool == "Bash")
         #expect(Mapping.event(from: line("codex", "Interrupt"))?.outcome == .stopped)
+        #expect(Mapping.event(from: line("claude", "Interrupt"))?.outcome == .stopped)
         let idle = try #require(Mapping.event(from: line("claude", "Notification", kind: "idle_prompt")))
         #expect(idle.outcome == .stopped)
         #expect(idle.notice == "idle_prompt")

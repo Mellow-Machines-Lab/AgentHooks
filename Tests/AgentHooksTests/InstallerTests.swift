@@ -73,7 +73,7 @@ import Testing
         let ours = "\"\(hook)\" claude"
         for event in ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
                       "PermissionRequest", "Notification", "Elicitation", "ElicitationResult", "Stop", "StopFailure",
-                      "SubagentStart", "SubagentStop", "SessionEnd"] {
+                      "Interrupt", "SubagentStart", "SubagentStop", "SessionEnd"] {
             #expect((commands(.claude, event).filter(installer.isOurs)) == [ours], "\(event)")
         }
         #expect((commands(.claude, "PreToolUse")) == (["/usr/local/bin/audit.sh", ours]))
@@ -89,7 +89,7 @@ import Testing
         #expect((HookInstaller.events[.claude]!.map { $0.event + ($0.matcher.map { " " + $0 } ?? "") }) == ([
             "SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest",
             "Notification permission_prompt|elicitation_dialog|idle_prompt", "Elicitation", "ElicitationResult", "Stop",
-            "StopFailure", "SubagentStart", "SubagentStop", "SessionEnd",
+            "StopFailure", "Interrupt", "SubagentStart", "SubagentStop", "SessionEnd",
         ]))
         #expect((HookInstaller.events[.codex]!.map { $0.event + ($0.matcher.map { " " + $0 } ?? "") }) == ([
             "SessionStart startup|resume|clear", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PermissionRequest",
@@ -122,12 +122,12 @@ import Testing
         #expect((notification.map { $0["matcher"] as? String }) == [matcher])
     }
 
-    /// Claude gets 14 hooks. An install from before
+    /// Claude gets 15 hooks. An install from before
     /// `SubagentStop` was hooked is outdated, so the app's launch repair
     /// adds it, beside a `SubagentStop` hook of the person's own, and
     /// changes nothing else.
     @Test func testAnInstallWithoutSubagentStopIsRepaired() throws {
-        #expect(HookInstaller.events[.claude]!.count == 14)
+        #expect(HookInstaller.events[.claude]!.count == 15)
         let entry: [String: Any] = ["type": "command", "command": installer.command(.claude), "timeout": 3]
         var hooks: [String: Any] = [:]
         for event in ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
