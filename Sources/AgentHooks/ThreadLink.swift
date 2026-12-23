@@ -31,6 +31,8 @@ public enum ThreadLink {
     public static func target(_ thread: ThreadRef) -> Target? {
         switch thread.agent {
         case "claude":
+            // A project's thread opens in its project, where you answer it.
+            if thread.app == HostApp.claude, let link = thread.appThread.flatMap(ProjectThread.link) { return .url(link) }
             // The Claude app opens a session by its own ID, which the hook
             // got from the app, not by Claude Code's: one it runs, or a
             // remote session it drives by Remote Control.
@@ -205,15 +207,18 @@ public struct ThreadRef: Equatable, Sendable {
     public var app: String?
     /// The Claude app's ID: `local_…`, or a remote session's `session_…`.
     public var appSession: String?
+    /// The Claude project thread it answers in (`ProjectThread`).
+    public var appThread: String?
     /// Where in a terminal it runs (`TerminalTab`), when the hooks said.
     public var terminal: TerminalTab?
 
     public init(agent: String, session: String, app: String? = nil, appSession: String? = nil,
-                terminal: TerminalTab? = nil) {
+                appThread: String? = nil, terminal: TerminalTab? = nil) {
         self.agent = agent
         self.session = session
         self.app = app
         self.appSession = appSession
+        self.appThread = appThread
         self.terminal = terminal
     }
 }

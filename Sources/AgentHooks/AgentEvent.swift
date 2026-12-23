@@ -45,6 +45,9 @@ public struct AgentEvent: Equatable, Codable, Sendable {
     /// The Claude app's own ID for the session: `local_…`, or by Remote
     /// Control the remote session's `session_…`.
     public var appSession: String?
+    /// The Claude project thread it answers in, `chan_…/cmsg_…`, on a
+    /// prompt from one.
+    public var appThread: String?
     /// Where in a terminal the agent runs (`TerminalTab`): its tab.
     public var terminal: TerminalTab?
     /// The agent's permission mode: Claude's `default`, `plan`, `acceptEdits`…
@@ -110,7 +113,7 @@ public struct AgentEvent: Equatable, Codable, Sendable {
 
     public init(agent: Agent, kind: Kind, phase: Phase, hook: String, session: String, at: Int64,
                 subagent: String? = nil, subagentType: String? = nil, cwd: String? = nil, name: String? = nil,
-                app: String? = nil, appSession: String? = nil, terminal: TerminalTab? = nil, mode: String? = nil,
+                app: String? = nil, appSession: String? = nil, appThread: String? = nil, terminal: TerminalTab? = nil, mode: String? = nil,
                 source: String? = nil, prompt: String? = nil, tool: String? = nil, toolUseID: String? = nil,
                 topic: String? = nil, linesAdded: Int? = nil, linesRemoved: Int? = nil, failed: Bool? = nil, error: String? = nil, asking: Asking? = nil, notice: String? = nil,
                 outcome: Outcome? = nil, message: String? = nil, process: AgentProcess? = nil, todoID: String? = nil,
@@ -128,6 +131,7 @@ public struct AgentEvent: Equatable, Codable, Sendable {
         self.name = name
         self.app = app
         self.appSession = appSession
+        self.appThread = appThread
         self.terminal = terminal
         self.mode = mode
         self.source = source
@@ -157,7 +161,7 @@ public struct AgentEvent: Equatable, Codable, Sendable {
         case inputReply = "input_reply"
         case agent, kind, phase, hook, session, at, subagent, cwd, name, app, terminal, mode, source, prompt, tool, topic,
              program, glimpse, failed, error, asking, notice, outcome, message, process
-        case fileType = "file_type", subagentType = "subagent_type", appSession = "app_session", toolUseID = "tool_use_id",
+        case fileType = "file_type", subagentType = "subagent_type", appSession = "app_session", appThread = "app_thread", toolUseID = "tool_use_id",
              linesAdded = "lines_added", linesRemoved = "lines_removed", todoID = "todo_id", todoStatus = "todo_status",
              todosDone = "todos_done", todosTotal = "todos_total", requiresUserInput = "requires_user_input"
     }

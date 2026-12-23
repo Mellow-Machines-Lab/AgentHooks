@@ -242,6 +242,15 @@ that start a session or a turn (`SessionStart`, `UserPromptSubmit`);
 the tracker keeps the last one it was sent. Without it, the session
 still opens in the Claude app, which is brought forward.
 
+### A Claude project's thread
+
+A project's thread that runs on this Mac is an ordinary Claude app
+session, but you read and answer it in the project. The project sends its
+messages as prompts that open with a `<wake>` tag naming the project and
+the thread; the client keeps those two IDs as `app_thread`, checked
+against their shapes, and `ThreadLink` opens the thread there. The tags
+aren't documented: when they change, the session's own view opens instead.
+
 ### The thread's name
 
 The `name` is the thread's title as its agent's app shows it. Neither
@@ -364,6 +373,7 @@ form, so an app that keeps events as JSON reads them back with a plain
 | `name` | `Fix the nav` | The thread's name, as the agent's app shows it |
 | `app` | `com.mitchellh.ghostty` | The app the agent runs in, by bundle ID |
 | `app_session` | `local_f0ed…` | The Claude app's own ID for the session: `local_…`, or by Remote Control the remote session's `session_…`, only on a session's or turn's start |
+| `app_thread` | `chan_01BC…/cmsg_01BC…` | The Claude project thread the session answers in, on a prompt that came from one: its project and its first message |
 | `terminal` | `{"program": "iTerm.app", "iterm_session": "6A3E…", "tty": "/dev/ttys003"}` | Where in a terminal the agent runs (*Which terminal tab*, above) |
 | `mode` | `default` | Claude's permission mode: `default`, `plan`, `acceptEdits`… |
 | `process` | `{"pid": 17881, "started": 1791706851309}` | The agent's process, and when it started, in milliseconds (*The agent's process*, above) |

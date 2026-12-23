@@ -178,6 +178,7 @@ public enum Mapping {
         e.name = line.name
         e.app = line.app
         e.appSession = line.appSession
+        e.appThread = line.appThread
         e.terminal = line.terminal
         e.process = line.process
         return e

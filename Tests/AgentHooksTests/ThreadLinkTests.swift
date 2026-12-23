@@ -15,6 +15,35 @@ import Testing
         #expect((target("claude", app: HostApp.claude, appSession: "local_x&q=1")) == .app(HostApp.claude), "an ID that isn't one isn't put in a link")
     }
 
+    /// A project's thread opens in its project, once a prompt has said which.
+    @Test func testAProjectsThreadOpensInItsProject() throws {
+        func prompt(_ text: String) throws -> HookLine {
+            let json = ["hook_event_name": "UserPromptSubmit", "session_id": "s1", "prompt": text]
+            return try #require(HookLine.extract(agent: "claude", json: json, ts: 1))
+        }
+        let open = "<wake reason=\"mention\" current-time=\"2026-12-23T06:34:22Z\">\n  <project id=\"chan_01Ab\" type=\"project\">\n"
+        let first = open + "    <message trigger=\"true\" from=\"human\" id=\"cmsg_01Root\" mention=\"true\">hi</message>"
+        let later = open + "    <thread ts=\"cmsg_01Root\">\n      <message trigger=\"true\" id=\"cmsg_01Next\">hi</message>"
+        #expect(try prompt(first).appThread == "chan_01Ab/cmsg_01Root", "a thread's first message starts it")
+        #expect(try prompt(later).appThread == "chan_01Ab/cmsg_01Root")
+        #expect(HookLine.decode(try prompt(later).encoded())?.appThread == "chan_01Ab/cmsg_01Root")
+        #expect(try prompt("Why does " + later + " fail?").appThread == nil, "words about one")
+        #expect(try prompt(open + "    <thread ts=\"cmsg_1&x=2\">").appThread == nil, "an ID that isn't one")
+        #expect(try prompt("Fix the nav").appThread == nil)
+
+        let tracker = SessionTracker(isRunning: { _ in true }, archive: { _ in .open })
+        for (n, text) in [later, "Fix the nav"].enumerated() {
+            var line = try prompt(text)
+            line.app = HostApp.claude
+            line.appSession = "local_7db5"
+            tracker.handle(try #require(Mapping.event(from: line, receivedAt: Int64(n + 1) * 1000)))
+        }
+        var thread = try #require(tracker.sessions["claude/s1"]).thread
+        #expect(ThreadLink.target(thread) == .url("claude://code/project/chan_01Ab?thread=cmsg_01Root"))
+        thread.appThread = "chan_01Ab/cmsg_1&x=2"
+        #expect(ThreadLink.target(thread) == .url("claude://code/continue?session=local_7db5"))
+    }
+
     /// A remote session, which it drives by Remote Control, by that
     /// session's ID.
     @Test func testClaudeOpensARemoteSessionByItsID() {

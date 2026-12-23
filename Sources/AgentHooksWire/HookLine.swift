@@ -70,6 +70,9 @@ public struct HookLine: Equatable, Sendable {
     /// only as a session or turn starts (`HostApp.recordHooks`); nil
     /// outside the Claude app.
     public var appSession: String?
+    /// The Claude project thread the prompt came from (`ProjectThread`),
+    /// `chan_…/cmsg_…`, on a `UserPromptSubmit` that says one.
+    public var appThread: String?
     /// Where in a terminal the agent runs (`TerminalTab`), so its tab can be
     /// opened; nil outside a terminal.
     public var terminal: TerminalTab?
@@ -233,6 +236,7 @@ public struct HookLine: Equatable, Sendable {
                 line.toolError = ToolError.classify(json["error"] as? String)
             }
         case "UserPromptSubmit":
+            if agent == "claude", let prompt = json["prompt"] as? String { line.appThread = ProjectThread.find(in: prompt) }
             if agent == "codex", let prompt = json["prompt"] as? String, taggedReply(prompt) {
                 // Read the whole envelope before any prompt length limit.
                 line.inputReply = codexReplyID(prompt)
@@ -291,6 +295,7 @@ public struct HookLine: Equatable, Sendable {
         ("input_accepted", \.inputAccepted), ("input_reply", \.inputReply),
         ("agent_id", \.agentID), ("message", \.message), ("prompt", \.prompt), ("name", \.name),
         ("source", \.source), ("mode", \.mode), ("app", \.app), ("app_session", \.appSession),
+        ("app_thread", \.appThread),
         ("todo_id", \.todoID), ("todo_status", \.todoStatus),
     ]
 

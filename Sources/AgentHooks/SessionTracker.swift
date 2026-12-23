@@ -58,6 +58,8 @@ public final class SessionTracker {
         /// last an event brought: where the thread opens (`ThreadLink`).
         public internal(set) var app: String?
         public internal(set) var appSession: String?
+        /// The Claude project thread its last prompt from one named.
+        public internal(set) var appThread: String?
         /// Where in a terminal it runs, the last an event brought.
         public internal(set) var terminal: TerminalTab?
         /// The permission mode the last event that had one said.
@@ -133,7 +135,8 @@ public final class SessionTracker {
         public var planMode: Bool { mode == "plan" }
         /// Where the thread opens.
         public var thread: ThreadRef {
-            ThreadRef(agent: agent.rawValue, session: id, app: app, appSession: appSession, terminal: terminal)
+            ThreadRef(agent: agent.rawValue, session: id, app: app, appSession: appSession, appThread: appThread,
+                      terminal: terminal)
         }
         /// How long it lasts when no `SessionEnd` comes, by where it runs.
         public var lifetime: Lifetime { Lifetime.of(thread) }
@@ -419,6 +422,7 @@ public final class SessionTracker {
         if let name = event.name { s.name = name }
         if let app = event.app { s.app = app }
         if let appSession = event.appSession { s.appSession = appSession }
+        if let appThread = event.appThread { s.appThread = appThread }
         if let terminal = event.terminal { s.terminal = terminal }
         if let mode = event.mode { s.mode = mode }
         if let process = event.process { s.process = process }
