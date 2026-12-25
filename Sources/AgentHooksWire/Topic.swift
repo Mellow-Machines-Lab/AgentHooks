@@ -12,6 +12,7 @@ public enum Topic {
             ["netlify", "deploy"], ["firebase", "deploy"], ["wrangler", "deploy"], ["wrangler", "publish"],
             ["helm", "upgrade"], ["helm", "install"], ["cdk", "deploy"], ["serverless", "deploy"],
             ["sls", "deploy"], ["railway", "up"], ["gcloud", "deploy"], ["git", "push", "heroku"],
+            ["npm", "run", "deploy"], ["yarn", "deploy"], ["pnpm", "run", "deploy"], ["bun", "run", "deploy"],
         ]),
         ("tests", [
             ["pytest"], ["jest"], ["vitest"], ["mocha"], ["rspec"], ["phpunit"], ["tox"], ["ctest"],
@@ -152,7 +153,8 @@ public enum Topic {
 
     /// The first rule one simple command matches: the pattern's first word
     /// is the program, and the rest appear in order among its arguments
-    /// that aren't flags (`make -C firmware test`).
+    /// that aren't flags (`make -C firmware test`). A package manager's
+    /// script counts by its name up to a colon: `npm run test:unit` is `test`.
     static func rule(_ words: [String], _ rules: [(topic: String, patterns: [[String]])] = rules) -> Int? {
         guard let (program, args) = unwrap(words) else { return nil }
         if shells.contains(program), let at = args.firstIndex(where: isDashC), at + 1 < args.count {
@@ -160,7 +162,8 @@ public enum Topic {
             return commands(args[at + 1]).compactMap { rule($0, rules) }.min()
         }
         if let inside = containerCommand(program, args) { return rule(inside, rules) }
-        let operands = args.filter { !$0.hasPrefix("-") }
+        var operands = args.filter { !$0.hasPrefix("-") }
+        if scriptRunners.contains(program) { operands = operands.map { String($0.prefix { $0 != ":" }) } }
         for (index, rule) in rules.enumerated() {
             for pattern in rule.patterns where pattern[0] == program && inOrder(Array(pattern.dropFirst()), operands) {
                 return index
@@ -169,6 +172,8 @@ public enum Topic {
         return nil
     }
 
+    /// Package managers that run a project's own scripts by name.
+    static let scriptRunners: Set<String> = ["npm", "yarn", "pnpm", "bun"]
     static let shells: Set<String> = ["sh", "bash", "zsh"]
     /// A shell's `-c`, alone or among other short options (`-lc`), and not
     /// a long option such as `--norc` or `--rcfile`.

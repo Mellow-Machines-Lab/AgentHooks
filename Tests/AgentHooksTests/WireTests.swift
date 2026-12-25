@@ -561,6 +561,27 @@ import Testing
         #expect((Topic.tag(tool: "shell", input: ["command": ["bash", "--noprofile", "--norc", "-c", "cargo test"]])) == "tests")
     }
 
+    /// A project names its scripts `test:unit` or `build:web`: the word
+    /// before the colon says what they are.
+    @Test func testAScriptsNameCountsUpToItsColon() {
+        let cases: [(String, String?)] = [
+            ("npm run test:uploads", "tests"), ("npm run test:billing -- --bail", "tests"), ("yarn test:unit", "tests"),
+            ("pnpm --filter web run test:e2e", "tests"), ("pnpm test:ci", "tests"), ("bun run test:api", "tests"),
+            ("cd web && CI=1 npm run test:unit 2>&1 | tail -20", "tests"),
+            ("npm run build:web", "build"), ("yarn build:prod", "build"),
+            ("npm run deploy", "deploy"), ("npm run deploy:staging", "deploy"), ("yarn deploy", "deploy"),
+            ("pnpm run deploy", "deploy"), ("bun run deploy:prod", "deploy"), ("npm run test:unit && npm run deploy", "deploy"),
+            // Another script, or no script at all.
+            ("npm run lint:test", nil), ("npm run dev:build", nil), ("npm run latest:notes", nil), ("npm run testdata", nil),
+            ("npm install deploy", nil), ("pnpm deploy --filter web out", nil), ("npm run db:deploy", nil),
+            ("echo npm run test:unit", nil), ("grep -n 'npm run deploy' package.json", nil),
+            ("docker run -p 80:80 web", nil),
+        ]
+        for (command, topic) in cases {
+            #expect((Topic.tag(command: command)) == topic, "\(command)")
+        }
+    }
+
     @Test func testEditsToMarkdownOrTextAreDocs() {
         #expect((Topic.tag(tool: "Edit", input: ["file_path": "/w/README.md"])) == "docs")
         #expect((Topic.tag(tool: "Write", input: ["file_path": "/w/notes.txt"])) == "docs")

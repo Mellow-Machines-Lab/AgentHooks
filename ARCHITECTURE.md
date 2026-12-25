@@ -143,7 +143,8 @@ only you can write to, and never over the network.
 
 Commands still get a **topic**, worked out in memory and then
 forgotten: `tests`, `build`, `deploy`, `docs`, or `inspect` for one that
-only reads. To teach it your own command shapes, add them to
+only reads. A package script counts by its name up to a colon, so
+`npm run test:unit` is `tests`. To teach it your own command shapes, add them to
 `~/.agent-hooks/topics.json`:
 
 ```json
